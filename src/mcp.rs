@@ -163,6 +163,8 @@ fn tools() -> Vec<Value> {
             json!({"channel": {"type": "string"}}), &["channel"]),
         tool("stream_play", "Play a network audio stream URL (internet radio, Icecast/Shoutcast, HLS) in the player.",
             json!({"url": {"type": "string"}, "title": {"type": "string"}, "video": {"type": "boolean", "description": "true if the stream has video"}}), &["url"]),
+        tool("web_remote", "Turn the LAN web remote/streaming server on or off, or get its URL (with access key) to open on a phone or TV.",
+            json!({"enabled": {"type": "boolean"}}), &[]),
         // ---- saved playlists ----
         tool("playlist_list", "List saved playlists.", json!({}), &[]),
         tool("playlist_save", "Save a playlist from the current queue or from library track ids.",
@@ -579,6 +581,7 @@ impl Server {
                 Ok(json!({"watching": {"number": c.number, "name": c.name}}))
             }
             "stream_play" => player("play_url", args.clone()),
+            "web_remote" => player("remote", args.clone()),
             "playlist_list" => Ok(json!({"playlists": self.lib()?.playlists()})),
             "playlist_save" => {
                 let name = args["name"].as_str().ok_or_else(|| anyhow!("missing name"))?.to_string();

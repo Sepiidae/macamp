@@ -732,6 +732,12 @@ impl Core {
                 let url = s("url").ok_or_else(|| anyhow!("missing url"))?;
                 self.play_url(&url, &s("title").unwrap_or_default(), b("video").unwrap_or(false));
             }
+            "remote" => {
+                return match b("enabled") {
+                    Some(on) => crate::remote::set_enabled(on),
+                    None => Ok(crate::remote::status()),
+                };
+            }
             "library_changed" => {
                 self.library_changed = true;
                 return Ok(json!({"ok": true}));

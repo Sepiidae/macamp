@@ -26,6 +26,9 @@ Runs on macOS, Windows and Linux.
   ratings, play counts, tag editing (written into the files), duplicate finder, missing-metadata
   report, saved playlists, and **Organize**, which moves or copies files into
   `Artist/Album/NN - Title` (or your own pattern), with a preview first.
+- **Web remote and streaming**: a built-in web page (port 8787, QR code in the REMOTE window)
+  for any phone, tablet or browser on your LAN. Control the desktop player, browse the library and
+  TV channels, or play anything on the device itself (direct files, live transcode, HLS for Safari/iOS).
 - **MCP server**: more than 35 tools, plus resources and prompts, for any MCP client
   (Claude Desktop, Claude Code, LM Studio, Ollama front-ends, …).
 
@@ -94,13 +97,24 @@ tools talk to the running player and launch it if needed.
 | Player | `player_status`, `player_control`, `player_seek`, `player_volume`, `player_mode`, `equalizer`, `visualization`, `player_show` |
 | Queue | `queue_get`, `queue_add`, `queue_from_library`, `queue_play_index`, `queue_remove`, `queue_move`, `queue_arrange` |
 | Library | `library_search`, `library_browse`, `library_track`, `library_stats`, `library_folders`, `library_scan`, `library_update_tags`, `library_bulk_update_tags`, `library_rate`, `library_organize`, `library_duplicates`, `library_missing_metadata`, `library_cleanup` |
-| TV / streams | `tv_discover`, `tv_channels`, `tv_watch`, `stream_play` |
+| TV / streams | `tv_discover`, `tv_channels`, `tv_watch`, `stream_play`, `web_remote` |
 | Playlists | `playlist_list`, `playlist_save`, `playlist_load`, `playlist_delete`, `playlist_export_m3u` |
 
 Prompts: `dj_set`, `clean_library`, `organize_library`. Resources: `macamp://player/status`,
 `macamp://player/queue`, `macamp://library/stats`, artists, genres, tracks.
 
 `library_organize` defaults to a dry run. Review the plan before running it with `dry_run: false`.
+
+## Web remote
+
+Click **REMOTE** in the player (or ask your assistant to use `web_remote`), turn it on and scan the
+QR code. The URL includes an access key; **NEW KEY** revokes old links. It listens on all
+interfaces on port 8787, so only enable it on networks you trust.
+
+- **Desktop** mode: transport, seek, volume, EQ and visualizer presets, queue, library, live TV.
+- **This device** mode: plays on the phone/browser. Files the browser can decode are served
+  directly (with seeking); everything else, including live TV, is transcoded by ffmpeg on the fly.
+  Safari and iOS get HLS.
 
 ## How it works
 

@@ -57,6 +57,8 @@ pub struct Shared {
     balance: AtomicU32,
     pub paused: AtomicBool,
     played_frames: AtomicU64,
+    /// Frames of upcoming audio to discard (used to jump live audio forward to the video).
+    skip_frames: AtomicU64,
     /// Output latency (seconds, f32 bits): time from the callback until samples are audible.
     latency: AtomicU32,
     base_secs: Mutex<f64>,
@@ -84,7 +86,28 @@ impl Shared {
         let lat = f32::from_bits(self.latency.load(Ordering::Relaxed)) as f64;
         (self.played_frames.load(Ordering::Relaxed) as f64 / rate - lat).max(0.0)
     }
+    /// Jump the audio forward by `secs` (live streams: start in step with the first video frame).
+    pub fn skip_ahead(&self, secs: f64) {
+        let n = (secs.max(0.0) * self.sample_rate() as f64) as u64;
+        self.skip_frames.store(n, Ordering::SeqCst);
+    }
+
+    fn apply_skip(&self) {
+        let skip = self.skip_frames.load(Ordering::SeqCst);
+        if skip == 0 {
+            return;
+        }
+        let mut buf = self.buffer.lock();
+        let n = (skip as usize).min(buf.len() / 2);
+        if n > 0 {
+            buf.drain(..n * 2);
+            self.played_frames.fetch_add(n as u64, Ordering::Relaxed);
+            self.skip_frames.fetch_sub(n as u64, Ordering::SeqCst);
+        }
+    }
+
     fn reset_position(&self, secs: f64) {
+        self.skip_frames.store(0, Ordering::SeqCst);
         self.buffer.lock().clear();
         *self.base_secs.lock() = secs;
         self.played_frames.store(0, Ordering::Relaxed);
@@ -113,6 +136,7 @@ impl Engine {
             paused: AtomicBool::new(true),
             played_frames: AtomicU64::new(0),
             latency: AtomicU32::new(0f32.to_bits()),
+            skip_frames: AtomicU64::new(0),
             base_secs: Mutex::new(0.0),
             eq: Mutex::new(EqSettings::default()),
             eq_gen: AtomicU64::new(1),
@@ -284,10 +308,11 @@ fn decoder_thread(shared: Arc<Shared>, rx: Receiver<DecCmd>) {
             continue;
         }
 
+        shared.apply_skip();
         if let Some(s) = src.as_mut() {
             let target = shared.sample_rate() as usize / 2; // ~0.25 s of stereo samples
             let buffered = shared.buffer.lock().len();
-            if buffered < target {
+            if buffered < target || shared.skip_frames.load(Ordering::Relaxed) > 0 {
                 match s.next_chunk() {
                     Some(chunk) => shared.buffer.lock().extend(chunk),
                     None => {

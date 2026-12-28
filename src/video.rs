@@ -48,16 +48,17 @@ impl VideoPlayer {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let child = cmd.spawn().ok()?;
-        Self::run(child, None, w, h, fps, start, clock)
+        Self::run(child, None, w, h, fps, start, clock, false)
     }
 
     /// Live MPEG-TS (e.g. HDHomeRun) shared via the tuner tee. Output is letterboxed to 1280x720.
     pub fn start_live(url: &str, clock: Arc<Shared>) -> Option<Self> {
         let ff = crate::util::ffmpeg()?;
         let (w, h, fps) = (1280u32, 720u32, 30000.0 / 1001.0);
-        let feed = crate::tv::subscribe(url).ok()?;
-        let child = crate::util::tool_command(ff)
-            .args(["-hide_banner", "-loglevel", "info", "-copyts", "-f", "mpegts", "-i", "pipe:0", "-an", "-sn", "-vf"])
+        let mut child = crate::util::tool_command(ff)
+            .args(["-hide_banner", "-loglevel", "info", "-copyts"])
+            .args(crate::tv::LIVE_INPUT_ARGS)
+            .args(["-i", "pipe:0", "-an", "-sn", "-vf"])
             .arg(format!(
                 "yadif=deint=interlaced,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,showinfo"
             ))
@@ -67,7 +68,11 @@ impl VideoPlayer {
             .stderr(Stdio::piped())
             .spawn()
             .ok()?;
-        Self::run(child, Some(feed), w, h, fps, 0.0, clock)
+        // Connect to the tuner in the background so the UI never waits on the network.
+        if let Some(stdin) = child.stdin.take() {
+            crate::tv::feed_child_url(url.to_string(), stdin);
+        }
+        Self::run(child, None, w, h, fps, 0.0, clock, true)
     }
 
     fn run(
@@ -78,6 +83,7 @@ impl VideoPlayer {
         fps: f64,
         start: f64,
         clock: Arc<Shared>,
+        live: bool,
     ) -> Option<Self> {
         if let (Some(rx), Some(stdin)) = (feed, child.stdin.take()) {
             crate::tv::feed_child(rx, stdin);
@@ -113,6 +119,9 @@ impl VideoPlayer {
                             return;
                         }
                         let vpts = pts_rx.recv_timeout(Duration::from_millis(500)).ok();
+                        if idx == 0 {
+                            crate::tv::trace("first video frame decoded");
+                        }
                         // Time of this frame measured on the "audio heard since start" scale.
                         let target = match vpts {
                             Some(v) => {
@@ -136,8 +145,14 @@ impl VideoPlayer {
                             None => idx as f64 / fps,
                         };
                         idx += 1;
-                        // Wait for the audio that's actually audible to reach this frame.
+                        // Live: rather than holding the picture until the audio catches up,
+                        // jump the audio forward to the first frame (as TV apps do).
                         let mut clk = clock.elapsed();
+                        if live && shown == 0 && target > clk + 0.05 {
+                            clock.skip_ahead(target - clk);
+                            clk = target; // show the first picture right away
+                        }
+                        // Wait for the audio that's actually audible to reach this frame.
                         while target > clk + 0.005 {
                             if stop.load(Ordering::Relaxed) {
                                 return;
@@ -151,6 +166,9 @@ impl VideoPlayer {
                             continue;
                         }
                         shown += 1;
+                        if shown == 1 {
+                            crate::tv::trace("first video frame shown");
+                        }
                         if std::env::var_os("MACAMP_AV_DEBUG").is_some() && (shown <= 3 || shown % 50 == 0) {
                             eprintln!("av: frame {shown} target {target:.3}s heard {:.3}s diff {:+.3}s", clock.elapsed(), clock.elapsed() - target);
                         }

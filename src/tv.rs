@@ -64,13 +64,47 @@ fn parse_url(url: &str) -> Result<Url> {
     Ok(Url { host, port, path: path.to_string() })
 }
 
+/// Name lookups are cached: `.local` (mDNS) names can take ~5 s per lookup on macOS when the
+/// IPv6 query times out, which would otherwise delay every channel change.
+fn resolve(host: &str, port: u16) -> Result<SocketAddr> {
+    static CACHE: OnceLock<Mutex<HashMap<String, std::net::IpAddr>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return Ok(SocketAddr::new(ip, port));
+    }
+    if let Some(ip) = cache.lock().get(host) {
+        return Ok(SocketAddr::new(*ip, port));
+    }
+    let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs()?.collect();
+    let addr = addrs
+        .iter()
+        .find(|a| a.is_ipv4())
+        .or(addrs.first())
+        .copied()
+        .ok_or_else(|| anyhow!("cannot resolve {host}"))?;
+    cache.lock().insert(host.to_string(), addr.ip());
+    Ok(addr)
+}
+
+/// Replace the host of `url` with `ip` (keeping scheme, port and path).
+fn with_host(url: &str, ip: &str) -> String {
+    match parse_url(url) {
+        Ok(u) => {
+            let port = if u.port == 80 { String::new() } else { format!(":{}", u.port) };
+            format!("http://{ip}{port}{}", u.path)
+        }
+        Err(_) => url.to_string(),
+    }
+}
+
+fn host_of(url: &str) -> Option<String> {
+    parse_url(url).ok().map(|u| u.host)
+}
+
 /// Open a GET request and return the stream positioned at the start of the body.
 fn http_open(url: &str, timeout: Duration) -> Result<TcpStream> {
     let u = parse_url(url)?;
-    let addr: SocketAddr = (u.host.as_str(), u.port)
-        .to_socket_addrs()?
-        .next()
-        .ok_or_else(|| anyhow!("cannot resolve {}", u.host))?;
+    let addr = resolve(&u.host, u.port)?;
     let mut s = TcpStream::connect_timeout(&addr, timeout).with_context(|| format!("connecting to {url}"))?;
     s.set_read_timeout(Some(timeout))?;
     write!(s, "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: MacAmp\r\nConnection: close\r\n\r\n", u.path, u.host)?;
@@ -160,13 +194,25 @@ fn parse_reply(buf: &[u8]) -> Option<Option<String>> {
 fn device_from_base(base: &str) -> Result<Device> {
     let base = base.trim_end_matches('/');
     let v: serde_json::Value = serde_json::from_str(&http_get(&format!("{base}/discover.json"))?)?;
+    let ip = host_of(base).and_then(|h| resolve(&h, 80).ok()).map(|a| a.ip().to_string());
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let base_url = Some(s("BaseURL")).filter(|b| !b.is_empty()).unwrap_or_else(|| base.to_string());
+    // Address the device by IP so later requests never wait on name resolution.
+    let (base_url, lineup_url) = match &ip {
+        Some(ip) => {
+            let lineup = Some(s("LineupURL")).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{base_url}/lineup.json"));
+            (with_host(&base_url, ip), with_host(&lineup, ip))
+        }
+        None => {
+            let lineup = Some(s("LineupURL")).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{base_url}/lineup.json"));
+            (base_url, lineup)
+        }
+    };
     Ok(Device {
         id: s("DeviceID"),
         name: Some(s("FriendlyName")).filter(|n| !n.is_empty()).unwrap_or_else(|| "HDHomeRun".into()),
         model: s("ModelNumber"),
-        lineup_url: Some(s("LineupURL")).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{base_url}/lineup.json")),
+        lineup_url,
         base_url,
         tuners: v["TunerCount"].as_u64().unwrap_or(0) as u32,
     })
@@ -186,13 +232,19 @@ pub fn discover(extra: &[String]) -> Vec<Device> {
         let mut buf = [0u8; 2048];
         while Instant::now() < deadline {
             if let Ok((n, from)) = sock.recv_from(&mut buf) {
-                if let Some(base) = parse_reply(&buf[..n]) {
-                    bases.push(base.unwrap_or_else(|| format!("http://{}", from.ip())));
+                if parse_reply(&buf[..n]).is_some() {
+                    // Use the sender's IP rather than the advertised (often .local) base URL.
+                    let b = format!("http://{}", from.ip());
+                    if !bases.contains(&b) {
+                        bases.push(b);
+                    }
                 }
             }
         }
     }
-    bases.push("http://hdhomerun.local".into());
+    if bases.is_empty() {
+        bases.push("http://hdhomerun.local".into());
+    }
     for e in extra {
         let e = e.trim();
         if !e.is_empty() {
@@ -220,7 +272,10 @@ pub fn lineup(dev: &Device) -> Result<Vec<Channel>> {
         .map(|c| Channel {
             number: c["GuideNumber"].as_str().unwrap_or("").to_string(),
             name: c["GuideName"].as_str().unwrap_or("").to_string(),
-            url: c["URL"].as_str().unwrap_or("").to_string(),
+            url: match host_of(&dev.base_url) {
+                Some(h) if h.parse::<std::net::IpAddr>().is_ok() => with_host(c["URL"].as_str().unwrap_or(""), &h),
+                _ => c["URL"].as_str().unwrap_or("").to_string(),
+            },
             hd: c["HD"].as_u64().unwrap_or(0) == 1,
             favorite: c["Favorite"].as_u64().unwrap_or(0) == 1,
             video_codec: c["VideoCodec"].as_str().map(String::from),
@@ -246,10 +301,14 @@ fn save_devices(d: &[Device]) {
 
 /// Devices remembered from the last discovery.
 pub fn known_devices() -> Vec<Device> {
-    std::fs::read_to_string(devices_path())
+    let devs: Vec<Device> = std::fs::read_to_string(devices_path())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Entries saved by older versions used hostnames; rediscover those.
+    devs.into_iter()
+        .filter(|d| host_of(&d.base_url).map(|h| h.parse::<std::net::IpAddr>().is_ok()).unwrap_or(false))
+        .collect()
 }
 
 /// All channels across devices (known ones, or a fresh discovery when none are known).
@@ -311,7 +370,9 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
             return Ok(rx);
         }
     }
+    trace("tune");
     let mut stream = http_open(url, Duration::from_secs(8))?;
+    trace("tuner connected");
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let subs = Arc::new(Mutex::new(vec![tx]));
     map.insert(url.to_string(), Tee { subs: subs.clone() });
@@ -319,11 +380,16 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
     let key = url.to_string();
     std::thread::Builder::new().name("live-tee".into()).spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
+        let mut first = true;
         loop {
             let n = match stream.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
+            if first {
+                first = false;
+                trace("first stream bytes");
+            }
             let chunk: Chunk = Arc::new(buf[..n].to_vec());
             let mut s = subs.lock();
             s.retain(|tx| match tx.try_send(chunk.clone()) {
@@ -352,6 +418,36 @@ pub fn feed_child(rx: Receiver<Chunk>, mut stdin: std::process::ChildStdin) {
             }
         }
     });
+}
+
+/// Like `feed_child`, but connects to the stream on a background thread (never blocks the caller).
+pub fn feed_child_url(url: String, stdin: std::process::ChildStdin) {
+    std::thread::spawn(move || match subscribe(&url) {
+        Ok(rx) => {
+            let mut stdin = stdin;
+            while let Ok(c) = rx.recv() {
+                if stdin.write_all(&c).is_err() {
+                    break;
+                }
+            }
+        }
+        Err(e) => eprintln!("macamp: live stream: {e}"),
+    });
+}
+
+/// ffmpeg input options for live MPEG-TS: probe just enough to find the streams.
+pub const LIVE_INPUT_ARGS: &[&str] = &["-probesize", "100000", "-analyzeduration", "200000", "-fflags", "+nobuffer+discardcorrupt", "-f", "mpegts"];
+
+/// Debug timing (MACAMP_AV_DEBUG): seconds since the last tune started.
+pub fn trace(what: &str) {
+    static T0: OnceLock<Mutex<Instant>> = OnceLock::new();
+    let t0 = T0.get_or_init(|| Mutex::new(Instant::now()));
+    if what == "tune" {
+        *t0.lock() = Instant::now();
+    }
+    if std::env::var_os("MACAMP_AV_DEBUG").is_some() {
+        eprintln!("trace {:6.3}s {what}", t0.lock().elapsed().as_secs_f64());
+    }
 }
 
 pub fn is_stream(p: &str) -> bool {

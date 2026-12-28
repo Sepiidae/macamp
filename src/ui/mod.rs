@@ -52,6 +52,7 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
         })?;
     }
 
+    crate::remote::init(core.clone());
     let ctx_slot: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
     {
         let slot = ctx_slot.clone();
@@ -141,6 +142,7 @@ pub struct App {
     scan: Option<Arc<Mutex<ScanState>>>,
     pending: Vec<Action>,
     toast: Option<(String, Instant)>,
+    show_remote: bool,
 }
 
 impl App {
@@ -180,6 +182,7 @@ impl App {
             scan: None,
             pending: Vec::new(),
             toast: None,
+            show_remote: false,
         }
     }
 
@@ -813,6 +816,12 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
+                    if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)
+                        .on_hover_text("Control MacAmp and stream to phones, tablets and TVs on your network")
+                        .clicked()
+                    {
+                        self.show_remote = !self.show_remote;
+                    }
                     if matches!(self.tab, Tab::Visualizer | Tab::Video) {
                         if text_button(ui, "FULL", 44.0).on_hover_text("Fullscreen (F)").clicked() {
                             self.set_stage_full(ui.ctx(), true);
@@ -1023,6 +1032,7 @@ impl eframe::App for App {
             .show(ctx, |ui| self.central(ui, &mut core, dt));
 
         self.dialogs(ctx, &mut core);
+        self.remote_window(ctx);
 
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_secs(4) {
@@ -1046,6 +1056,62 @@ impl eframe::App for App {
         } else {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+}
+
+impl App {
+    fn remote_window(&mut self, ctx: &egui::Context) {
+        if !self.show_remote {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Web remote & streaming").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            let running = crate::remote::is_running();
+            ui.label("Control MacAmp, browse the library, watch live TV, or stream to a phone, tablet or TV browser on the same network.");
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if led_button(ui, if running { "ON" } else { "OFF" }, running, 60.0).clicked() {
+                    if let Err(e) = crate::remote::set_enabled(!running) {
+                        self.toast = Some((e.to_string(), Instant::now()));
+                    }
+                }
+                if running && text_button(ui, "NEW KEY", 70.0).on_hover_text("Revoke access for devices using the old link").clicked() {
+                    crate::remote::regenerate_key();
+                }
+            });
+            if let Some(err) = crate::remote::status()["error"].as_str() {
+                ui.colored_label(Color32::from_rgb(0xff, 0x70, 0x50), err);
+            }
+            if let Some(url) = crate::remote::url() {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(&url).monospace().color(LCD_TEXT));
+                    if ui.small_button("Copy").clicked() {
+                        ui.ctx().copy_text(url.clone());
+                    }
+                });
+                if let Ok(code) = qrcode::QrCode::new(url.as_bytes()) {
+                    let n = code.width();
+                    let colors = code.to_colors();
+                    let cell = 5.0;
+                    let quiet = 4.0;
+                    let size = (n as f32 + quiet * 2.0) * cell;
+                    let (r, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(r, 4.0, Color32::WHITE);
+                    for y in 0..n {
+                        for x in 0..n {
+                            if colors[y * n + x] == qrcode::Color::Dark {
+                                let min = r.min + vec2((x as f32 + quiet) * cell, (y as f32 + quiet) * cell);
+                                p.rect_filled(Rect::from_min_size(min, vec2(cell, cell)), 0.0, Color32::BLACK);
+                            }
+                        }
+                    }
+                }
+                ui.label(egui::RichText::new("Scan with your phone's camera. Keep the key private: anyone with the link can control playback.").size(11.0).color(TEXT_DIM));
+            }
+        });
+        self.show_remote = open;
     }
 }
 

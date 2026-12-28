@@ -346,7 +346,7 @@ impl FfmpegSource {
             }
             Input::Live(u) => {
                 feed = Some(crate::tv::subscribe(u)?);
-                cmd.args(["-f", "mpegts", "-i", "pipe:0"]);
+                cmd.args(crate::tv::LIVE_INPUT_ARGS).args(["-i", "pipe:0"]);
             }
         }
         cmd.args(["-vn", "-sn"]);
@@ -365,6 +365,7 @@ impl FfmpegSource {
             scan_pts(err, "ashowinfo", move |t| {
                 if first {
                     first = false;
+                    crate::tv::trace("audio decoder started");
                     *AUDIO_ORIGIN.lock() = Some(t);
                 }
             });

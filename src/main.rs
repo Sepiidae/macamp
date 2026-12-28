@@ -8,6 +8,7 @@ mod library;
 mod mcp;
 mod playlist;
 mod probe;
+mod remote;
 mod tv;
 mod ui;
 mod util;

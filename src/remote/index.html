@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15161c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>MacAmp Remote</title>
+<style>
+  :root {
+    --bg: #15161c; --panel: #262833; --hi: #444858; --lo: #0b0c10; --lcd: #030705;
+    --on: #2bf07a; --dim: #0b2415; --text: #c8ccd8; --muted: #7c8294; --accent: #f2a12c; --sel: #1d3a8a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 10px; }
+  .panel { background: var(--panel); border-radius: 6px; padding: 10px; margin-bottom: 10px; box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--lo); }
+  .strip { display: flex; align-items: center; gap: 8px; font: 11px ui-monospace, Menlo, monospace; letter-spacing: .35em; color: var(--accent); margin-bottom: 8px; }
+  .strip::before, .strip::after { content: ""; flex: 1; height: 7px; background: repeating-linear-gradient(to bottom, var(--hi) 0 1px, transparent 1px 3px); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  header h1 { font: 600 15px ui-monospace, Menlo, monospace; letter-spacing: .3em; color: var(--accent); margin: 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #d04030; display: inline-block; margin-right: 6px; }
+  .dot.ok { background: var(--on); box-shadow: 0 0 6px var(--on); }
+  .seg { display: inline-flex; border-radius: 4px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--lo); }
+  .seg button { border-radius: 0; margin: 0; }
+  button, select, input[type=search] {
+    font: 12px ui-monospace, Menlo, monospace; color: var(--text); background: #2c2f3b; border: 0; border-radius: 3px;
+    padding: 9px 12px; box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--lo); cursor: pointer; min-height: 38px;
+  }
+  button:active, button.on { box-shadow: inset 1px 1px 0 var(--lo), inset -1px -1px 0 var(--hi); }
+  button.on { color: #fff; background: #30394a; }
+  button.on::before { content: "● "; color: var(--on); }
+  button:focus-visible, select:focus-visible, input:focus-visible, .row:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=search] { width: 100%; cursor: text; background: var(--lcd); color: var(--on); }
+  .lcdrow { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); gap: 10px; }
+  .lcdrow > * { min-width: 0; }
+  html, body { overflow-x: hidden; }
+  .lcd { background: var(--lcd); border-radius: 3px; box-shadow: 0 0 0 1px var(--lo), 0 1px 0 var(--hi); padding: 8px; }
+  #time { font: 600 40px/1 ui-monospace, Menlo, monospace; color: var(--on); text-shadow: 0 0 8px rgba(43,240,122,.35); display: flex; align-items: center; gap: 8px; }
+  #time small { font-size: 14px; }
+  #spec { width: 100%; height: 46px; display: block; margin-top: 6px; }
+  .marquee { overflow: hidden; white-space: nowrap; font: 15px ui-monospace, Menlo, monospace; color: var(--on); }
+  .marquee span { display: inline-block; padding-left: 100%; animation: scroll 16s linear infinite; }
+  .marquee.static span { padding-left: 0; animation: none; }
+  @keyframes scroll { to { transform: translateX(-100%); } }
+  .meta { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; margin-top: 6px; }
+  .meta b { color: var(--on); font-weight: normal; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 30px; }
+  .transport { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .transport .big { font-size: 18px; min-width: 52px; }
+  .grow { flex: 1; }
+  .ctl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); margin-top: 6px; }
+  .tabs { display: flex; gap: 2px; margin-bottom: 8px; }
+  .tabs button { background: transparent; box-shadow: none; color: var(--muted); border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0; letter-spacing: .1em; }
+  .tabs button.active { color: #fff; background: #30333f; border-bottom-color: var(--accent); }
+  .list { background: var(--lcd); border-radius: 3px; max-height: 60vh; overflow: auto; }
+  .row { display: flex; gap: 8px; padding: 10px; color: var(--on); border-bottom: 1px solid #08100b; cursor: pointer; font-size: 14px; }
+  .row:hover { background: #10181a; }
+  .row.cur { color: #fff; background: var(--sel); }
+  .row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .d { color: var(--muted); font: 12px ui-monospace, Menlo, monospace; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; }
+  .chips button { white-space: nowrap; min-height: 32px; padding: 6px 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .card { background: var(--panel); border-radius: 4px; padding: 10px; cursor: pointer; box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--lo); }
+  .card .n { font: 18px ui-monospace, Menlo, monospace; color: var(--accent); }
+  .card .nm { color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { font: 10px ui-monospace, monospace; background: var(--on); color: #000; border-radius: 2px; padding: 0 4px; margin-left: 4px; }
+  #player { width: 100%; max-height: 56vh; background: #000; border-radius: 4px; display: none; margin-bottom: 10px; }
+  #player.show { display: block; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel); color: #fff; padding: 10px 16px; border-radius: 6px; box-shadow: 0 4px 20px #000a; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .empty { color: var(--muted); padding: 16px; text-align: center; }
+  @media (max-width: 560px) { .lcdrow { grid-template-columns: minmax(0, 1fr); } #time { font-size: 34px; } }
+  @media (max-width: 440px) {
+    header h1 { letter-spacing: .15em; font-size: 13px; }
+    .seg button { padding: 6px 8px; font-size: 11px; }
+    .transport { gap: 3px; }
+    .transport button { padding: 6px 0; flex: 1 1 0; min-width: 0; }
+    .transport .big { min-width: 0; font-size: 16px; }
+    .transport > span.grow { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot" id="conn"></span>MACAMP</h1>
+    <div class="seg" role="group" aria-label="Output">
+      <button id="outDesk" class="on" title="Control the desktop player">DESKTOP</button>
+      <button id="outLocal" title="Play on this device">THIS DEVICE</button>
+    </div>
+  </header>
+
+  <video id="player" playsinline controls preload="auto"></video>
+
+  <section class="panel">
+    <div class="strip">NOW PLAYING</div>
+    <div class="lcdrow">
+      <div class="lcd">
+        <div id="time"><span id="stateIcon">■</span><span id="clock">--:--</span></div>
+        <canvas id="spec" width="300" height="60"></canvas>
+      </div>
+      <div>
+        <div class="lcd marquee static" id="titleBox"><span id="title">Not playing</span></div>
+        <div class="meta" id="meta"></div>
+        <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+      </div>
+    </div>
+    <div class="transport">
+      <button class="big" data-cmd="previous" aria-label="Previous">⏮</button>
+      <button class="big" data-cmd="play" aria-label="Play">▶</button>
+      <button class="big" data-cmd="toggle" aria-label="Pause">⏸</button>
+      <button class="big" data-cmd="stop" aria-label="Stop">⏹</button>
+      <button class="big" data-cmd="next" aria-label="Next">⏭</button>
+      <span class="grow"></span>
+      <button id="shuf">SHUF</button>
+      <button id="rep">REP</button>
+    </div>
+    <div class="ctl">
+      <span>VOL</span><input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume">
+      <span class="deskonly">VIZ</span>
+      <div class="deskonly" style="display:flex;gap:4px"><select id="preset" class="grow" aria-label="Visualizer preset"></select><button id="nextPreset">▶</button></div>
+      <span class="deskonly">EQ</span>
+      <select id="eq" class="deskonly" aria-label="Equalizer preset"><option value="">Equalizer preset…</option></select>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="tabs" role="tablist">
+      <button class="active" data-tab="queue">QUEUE</button>
+      <button data-tab="library">LIBRARY</button>
+      <button data-tab="tv">LIVE TV</button>
+    </div>
+    <div id="tab-queue"><div class="list" id="queue"></div></div>
+    <div id="tab-library" class="hidden">
+      <input type="search" id="search" placeholder="Search title, artist, album…" autocomplete="off">
+      <div class="chips" id="artists"></div>
+      <div class="transport" style="margin:0 0 6px">
+        <button id="playAll">PLAY ALL</button><button id="shuffleAll">SHUFFLE</button><button id="enqueueAll" class="deskonly">ENQUEUE</button>
+        <span class="grow"></span><span class="meta" id="libCount"></span>
+      </div>
+      <div class="list" id="tracks"></div>
+    </div>
+    <div id="tab-tv" class="hidden">
+      <div class="transport" style="margin:0 0 6px">
+        <input type="search" id="tvFilter" placeholder="Filter channels…" style="flex:1">
+        <button id="tvFav">FAVORITES</button>
+      </div>
+      <div class="grid" id="channels"><div class="empty">Loading channels…</div></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  if (params.get('k')) { localStorage.setItem('macamp-key', params.get('k')); history.replaceState(null, '', '/'); }
+  const KEY = localStorage.getItem('macamp-key') || '';
+  const $ = (id) => document.getElementById(id);
+  const video = $('player');
+  const hlsNative = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+  let mode = localStorage.getItem('macamp-mode') || 'desktop';
+  let status = null, tracks = [], channels = [], favOnly = false, seeking = false;
+  let local = { queue: [], index: -1, offset: 0, duration: null, transcoded: false, shuffle: false, repeat: 'off' };
+
+  const fmt = (s) => { if (s == null || !isFinite(s)) return '--:--'; s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600), m = Math.floor(s/60)%60, x = s%60; return (h ? h + ':' + String(m).padStart(2,'0') : String(m).padStart(2,'0')) + ':' + String(x).padStart(2,'0'); };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const toast = (m) => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2500); };
+  const withKey = (u) => u + (u.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(KEY);
+
+  async function api(path, body) {
+    const opts = { headers: { 'X-MacAmp-Key': KEY } };
+    if (body !== undefined) { opts.method = 'POST'; opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+    const r = await fetch(path, opts);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+  const cmd = (c, args) => api('/api/cmd', { cmd: c, args: args || {} }).then(s => { if (s && s.state) render(s); return s; }).catch(e => toast(e.message));
+
+  // ---------- output mode ----------
+  function setMode(m) {
+    mode = m; localStorage.setItem('macamp-mode', m);
+    $('outDesk').classList.toggle('on', m === 'desktop');
+    $('outLocal').classList.toggle('on', m === 'local');
+    document.querySelectorAll('.deskonly').forEach(e => e.classList.toggle('hidden', m !== 'desktop'));
+    if (m === 'desktop') { video.pause(); video.classList.remove('show'); poll(); }
+    else { renderLocal(); }
+  }
+  $('outDesk').onclick = () => setMode('desktop');
+  $('outLocal').onclick = () => setMode('local');
+
+  // ---------- desktop status ----------
+  function render(s) {
+    status = s;
+    $('conn').classList.add('ok');
+    if (mode !== 'desktop') return;
+    const st = s.state;
+    $('stateIcon').textContent = st === 'playing' ? '▶' : st === 'paused' ? '❚❚' : '■';
+    $('clock').textContent = st === 'stopped' ? '--:--' : fmt(s.position);
+    const t = s.track ? ((s.current_index != null ? (s.current_index + 1) + '. ' : '') + (s.track.artist ? s.track.artist + ' - ' : '') + s.track.title) : 'Not playing';
+    setTitle(t);
+    const f = s.format || {};
+    $('meta').innerHTML = st === 'stopped' ? 'stopped' :
+      `<b>${f.bitrate_kbps || '--'}</b> kbps · <b>${f.sample_rate ? Math.round(f.sample_rate/1000) : '--'}</b> kHz · ${esc((f.codec||'').toUpperCase())} · ${fmt(s.position)} / ${fmt(s.duration)}`;
+    if (!seeking) $('seek').value = s.duration ? Math.round(1000 * s.position / s.duration) : 0;
+    $('seek').disabled = !s.duration;
+    $('vol').value = s.volume;
+    $('shuf').classList.toggle('on', !!s.shuffle);
+    $('rep').classList.toggle('on', s.repeat !== 'off');
+    $('rep').textContent = s.repeat === 'one' ? 'REP1' : 'REP';
+    const ps = $('preset');
+    if (s.presets && ps.options.length !== s.presets.length) ps.innerHTML = s.presets.map(p => `<option>${esc(p)}</option>`).join('');
+    if (s.visualization) ps.value = s.visualization.preset;
+    const eq = $('eq');
+    if (s.eq_presets && eq.options.length === 1) eq.innerHTML += s.eq_presets.map(p => `<option>${esc(p)}</option>`).join('');
+  }
+  let lastTitle = '';
+  function setTitle(t) {
+    if (t === lastTitle) return; lastTitle = t;
+    $('title').textContent = t;
+    requestAnimationFrame(() => $('titleBox').classList.toggle('static', $('title').scrollWidth <= $('titleBox').clientWidth));
+  }
+  let pollTimer;
+  async function poll() {
+    clearTimeout(pollTimer);
+    try { render(await api('/api/status')); } catch (e) { $('conn').classList.remove('ok'); if (String(e.message).includes('key')) toast('Access key missing or wrong: rescan the QR code in MacAmp'); }
+    if (mode === 'desktop' && $('tab-queue').offsetParent && status) refreshQueueMarks();
+    pollTimer = setTimeout(poll, document.hidden ? 5000 : 1000);
+  }
+
+  // ---------- spectrum ----------
+  const cv = $('spec'), cx = cv.getContext('2d');
+  let bars = new Array(32).fill(0), peaks = new Array(32).fill(0), audioCtx, analyser, freq;
+  function color(t) { return t < .5 ? `rgb(${26 + 216*t*2|0},217,31)` : `rgb(242,${217 - 186*(t-.5)*2|0},31)`; }
+  function draw() {
+    const W = cv.width, H = cv.height, n = bars.length, bw = W / n;
+    cx.fillStyle = '#030705'; cx.fillRect(0, 0, W, H);
+    for (let i = 0; i < n; i++) {
+      const rows = Math.round(bars[i] * (H / 3));
+      for (let r = 0; r < rows; r++) { cx.fillStyle = color(r / (H / 3)); cx.fillRect(i * bw, H - (r + 1) * 3, bw - 2, 2); }
+      peaks[i] = Math.max(peaks[i] - 0.012, bars[i]);
+      cx.fillStyle = '#ccc'; cx.fillRect(i * bw, H - Math.round(peaks[i] * (H / 3)) * 3 - 3, bw - 2, 1.5);
+    }
+    if (mode === 'local' && analyser) {
+      analyser.getByteFrequencyData(freq);
+      const per = Math.floor(freq.length * 0.7 / n);
+      for (let i = 0; i < n; i++) {
+        let m = 0; for (let k = 0; k < per; k++) m = Math.max(m, freq[i * per + k]);
+        const v = m / 255; bars[i] = v > bars[i] ? v : bars[i] * 0.9;
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+  async function specLoop() {
+    if (mode === 'desktop' && !document.hidden && status && status.state === 'playing') {
+      try { const s = await api('/api/spectrum'); s.bars.forEach((v, i) => bars[i] = v > bars[i] ? v : bars[i] * 0.85 + v * 0.15); } catch (e) {}
+      setTimeout(specLoop, 70);
+    } else {
+      if (mode === 'desktop') bars = bars.map(b => b * 0.8);
+      setTimeout(specLoop, 250);
+    }
+  }
+  specLoop();
+  function ensureAnalyser() {
+    // WebAudio taps on HLS elements are silent on iOS, so only use it where safe.
+    if (analyser || hlsNative) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createMediaElementSource(video);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.6;
+      freq = new Uint8Array(analyser.frequencyBinCount);
+      src.connect(analyser); analyser.connect(audioCtx.destination);
+    } catch (e) { analyser = null; }
+  }
+
+  // ---------- transport ----------
+  document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => mode === 'desktop' ? cmd(b.dataset.cmd) : localCmd(b.dataset.cmd));
+  $('shuf').onclick = () => { if (mode === 'desktop') cmd('mode', { shuffle: !(status && status.shuffle) }); else { local.shuffle = !local.shuffle; renderLocal(); } };
+  $('rep').onclick = () => {
+    const nx = { off: 'all', all: 'one', one: 'off' };
+    if (mode === 'desktop') cmd('mode', { repeat: nx[(status && status.repeat) || 'off'] }); else { local.repeat = nx[local.repeat]; renderLocal(); }
+  };
+  $('vol').oninput = (e) => { if (mode === 'desktop') cmd('volume', { volume: +e.target.value }); else video.volume = e.target.value / 100; };
+  $('seek').addEventListener('input', () => seeking = true);
+  $('seek').addEventListener('change', (e) => {
+    seeking = false; const frac = e.target.value / 1000;
+    if (mode === 'desktop') cmd('seek', { percent: frac * 100 }); else localSeek(frac);
+  });
+  $('preset').onchange = (e) => cmd('viz', { preset: e.target.value });
+  $('nextPreset').onclick = () => { const p = $('preset'); p.selectedIndex = (p.selectedIndex + 1) % p.options.length; cmd('viz', { preset: p.value }); };
+  $('eq').onchange = (e) => { if (e.target.value) cmd('eq', { preset: e.target.value }).then(() => toast('EQ: ' + e.target.value)); e.target.value = ''; };
+
+  // ---------- local playback ----------
+  async function sourceFor(item, start, forceTranscode) {
+    local.transcoded = false; local.offset = 0;
+    if (item.kind === 'tv') {
+      local.transcoded = true;
+      if (hlsNative) return (await api('/api/hls', { tv: item.url })).url;
+      return withKey('/media/tv?url=' + encodeURIComponent(item.url));
+    }
+    const base = item.kind === 'track' ? '/media/track/' + item.id : '/media/queue/' + item.index;
+    if (item.direct && !forceTranscode && !item.live) return withKey(base);
+    local.transcoded = true; local.offset = start || 0;
+    if (hlsNative) {
+      const body = item.kind === 'track' ? { track: item.id, start } : { queue: item.index, start };
+      return (await api('/api/hls', body)).url;
+    }
+    return withKey(base + '?transcode=1' + (start ? '&start=' + start.toFixed(1) : ''));
+  }
+  async function playLocalAt(i, start, forceTranscode) {
+    if (i < 0 || i >= local.queue.length) return;
+    local.index = i;
+    const item = local.queue[i];
+    local.duration = item.duration || null;
+    local.forced = !!forceTranscode;
+    ensureAnalyser();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    try {
+      video.src = await sourceFor(item, start || 0, forceTranscode);
+      video.classList.toggle('show', !!item.video);
+      await video.play().catch(() => {});
+    } catch (e) { toast(e.message); }
+    renderLocal();
+  }
+  video.addEventListener('error', () => {
+    const item = local.queue[local.index];
+    if (item && !local.transcoded && !local.forced) { toast('Converting for this device…'); playLocalAt(local.index, 0, true); }
+    else if (item) toast('This device cannot play that item');
+  });
+  video.addEventListener('ended', () => localCmd('auto-next'));
+  video.addEventListener('timeupdate', () => mode === 'local' && renderLocal());
+  video.addEventListener('play', () => mode === 'local' && renderLocal());
+  video.addEventListener('pause', () => mode === 'local' && renderLocal());
+  function nextIndex(manual) {
+    const n = local.queue.length; if (!n) return -1;
+    if (!manual && local.repeat === 'one') return local.index;
+    if (local.shuffle) return Math.floor(Math.random() * n);
+    if (local.index + 1 < n) return local.index + 1;
+    return (local.repeat === 'all' || manual) ? 0 : -1;
+  }
+  function localCmd(c) {
+    if (c === 'play') { if (video.src && video.paused) video.play(); else if (local.index < 0 && local.queue.length) playLocalAt(0); else if (video.src) playLocalAt(local.index); }
+    else if (c === 'toggle') { if (!video.src) return localCmd('play'); video.paused ? video.play() : video.pause(); }
+    else if (c === 'stop') { video.pause(); video.removeAttribute('src'); video.load(); video.classList.remove('show'); renderLocal(); }
+    else if (c === 'next' || c === 'auto-next') { const i = nextIndex(c === 'next'); if (i >= 0) playLocalAt(i); else localCmd('stop'); }
+    else if (c === 'previous') { if (localPos() > 3) localSeek(0); else playLocalAt(local.index > 0 ? local.index - 1 : local.queue.length - 1); }
+  }
+  function localPos() { return local.offset + (video.currentTime || 0); }
+  function localDur() { const d = video.duration; return isFinite(d) && !local.transcoded ? d : local.duration; }
+  function localSeek(frac) {
+    const d = localDur(); if (!d) return;
+    const item = local.queue[local.index];
+    if (!local.transcoded) video.currentTime = frac * d;
+    else if (item && item.kind !== 'tv' && !item.live) playLocalAt(local.index, frac * d, local.forced);
+  }
+  function renderLocal() {
+    if (mode !== 'local') return;
+    const item = local.queue[local.index];
+    const playing = item && !video.paused;
+    $('stateIcon').textContent = !item || !video.src ? '■' : playing ? '▶' : '❚❚';
+    $('clock').textContent = item && video.src ? fmt(localPos()) : '--:--';
+    setTitle(item ? (local.index + 1) + '. ' + item.title : 'Pick something from the queue, library or TV');
+    const d = localDur();
+    $('meta').innerHTML = item ? `on this device · ${local.transcoded ? 'converted stream' : 'original file'} · ${fmt(localPos())} / ${fmt(d)}` : 'on this device';
+    if (!seeking) $('seek').value = d ? Math.round(1000 * localPos() / d) : 0;
+    $('seek').disabled = !d || (item && item.kind === 'tv');
+    $('shuf').classList.toggle('on', local.shuffle);
+    $('rep').classList.toggle('on', local.repeat !== 'off');
+    $('rep').textContent = local.repeat === 'one' ? 'REP1' : 'REP';
+    $('vol').value = Math.round(video.volume * 100);
+  }
+
+  // ---------- tabs ----------
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
+    ['queue', 'library', 'tv'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+    if (b.dataset.tab === 'queue') loadQueue();
+    if (b.dataset.tab === 'library' && !tracks.length) { loadArtists(); loadTracks(); }
+    if (b.dataset.tab === 'tv' && !channels.length) loadChannels();
+  });
+
+  // ---------- queue ----------
+  let queueItems = [];
+  async function loadQueue() {
+    try {
+      const q = await api('/api/queue');
+      queueItems = q.items || [];
+      $('queue').innerHTML = queueItems.length ? queueItems.map(it =>
+        `<div class="row${it.current ? ' cur' : ''}" tabindex="0" data-i="${it.index}"><span class="t">${it.index + 1}. ${it.is_video ? '▶ ' : ''}${esc(it.artist ? it.artist + ' - ' + it.title : it.title)}</span><span class="d">${fmt(it.duration)}</span></div>`
+      ).join('') : '<div class="empty">The desktop queue is empty</div>';
+    } catch (e) { toast(e.message); }
+  }
+  function refreshQueueMarks() {
+    document.querySelectorAll('#queue .row').forEach(r => r.classList.toggle('cur', +r.dataset.i === status.current_index));
+  }
+  $('queue').addEventListener('click', (e) => {
+    const r = e.target.closest('.row'); if (!r) return;
+    const i = +r.dataset.i;
+    if (mode === 'desktop') cmd('play', { index: i });
+    else {
+      local.queue = queueItems.map(it => ({ kind: 'queue', index: it.index, title: (it.artist ? it.artist + ' - ' : '') + it.title, duration: it.duration, video: it.is_video, direct: !/^(https?|rtsp|udp):/.test(it.path) && /\.(mp3|m4a|m4b|aac|flac|wav|mp4|m4v|mov|webm|ogg|opus)$/i.test(it.path), live: /^(https?|rtsp|udp):/.test(it.path) }));
+      playLocalAt(i);
+    }
+  });
+
+  // ---------- library ----------
+  let artist = '';
+  async function loadArtists() {
+    try {
+      const a = await api('/api/library/artists');
+      $('artists').innerHTML = `<button class="on" data-a="">All</button>` + a.map(x => `<button data-a="${esc(x.name)}">${esc(x.name)} <span style="color:var(--muted)">${x.count}</span></button>`).join('');
+    } catch (e) {}
+  }
+  $('artists').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    artist = b.dataset.a; document.querySelectorAll('#artists button').forEach(x => x.classList.toggle('on', x === b)); loadTracks();
+  });
+  let searchTimer;
+  $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadTracks, 250); });
+  async function loadTracks() {
+    const qs = new URLSearchParams({ q: $('search').value, artist, limit: 500 });
+    try {
+      tracks = (await api('/api/library/search?' + qs)).tracks;
+      $('libCount').textContent = tracks.length + ' tracks';
+      $('tracks').innerHTML = tracks.length ? tracks.map((t, i) =>
+        `<div class="row" tabindex="0" data-i="${i}"><span class="t">${t.is_video ? '▶ ' : ''}${esc(t.title)}<span style="color:var(--muted)"> · ${esc(t.artist || 'Unknown')}${t.album ? ' · ' + esc(t.album) : ''}</span></span><span class="d">${fmt(t.duration)}</span></div>`
+      ).join('') : '<div class="empty">No tracks</div>';
+    } catch (e) { $('tracks').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  function playTracks(list, index, how) {
+    if (!list.length) return;
+    if (mode === 'desktop') {
+      api('/api/library/play', { ids: list.map(t => t.id), index, mode: how || 'play' }).then(() => { toast(how === 'enqueue' ? 'Added to the queue' : 'Playing on desktop'); poll(); }).catch(e => toast(e.message));
+    } else {
+      local.queue = list.map(t => ({ kind: 'track', id: t.id, title: (t.artist ? t.artist + ' - ' : '') + t.title, duration: t.duration, video: t.is_video, direct: t.direct }));
+      playLocalAt(index);
+    }
+  }
+  $('tracks').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) playTracks(tracks, +r.dataset.i); });
+  $('playAll').onclick = () => playTracks(tracks, 0);
+  $('shuffleAll').onclick = () => { const s = tracks.slice().sort(() => Math.random() - .5); playTracks(s, 0); };
+  $('enqueueAll').onclick = () => playTracks(tracks, 0, 'enqueue');
+
+  // ---------- TV ----------
+  async function loadChannels() {
+    try { channels = (await api('/api/tv/channels')).channels; renderChannels(); }
+    catch (e) { $('channels').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  function renderChannels() {
+    const f = $('tvFilter').value.toLowerCase();
+    const list = channels.filter(c => (!favOnly || c.favorite) && (!f || c.name.toLowerCase().includes(f) || c.number.startsWith(f)));
+    $('channels').innerHTML = list.length ? list.map(c =>
+      `<div class="card" tabindex="0" data-u="${esc(c.url)}" data-t="${esc('TV ' + c.number + ' ' + c.name)}"><div class="n">${esc(c.number)}${c.hd ? '<span class="badge">HD</span>' : ''}${c.favorite ? '<span class="badge" style="background:var(--accent)">★</span>' : ''}</div><div class="nm">${esc(c.name)}</div></div>`
+    ).join('') : '<div class="empty">No channels</div>';
+  }
+  $('tvFilter').addEventListener('input', renderChannels);
+  $('tvFav').onclick = () => { favOnly = !favOnly; $('tvFav').classList.toggle('on', favOnly); renderChannels(); };
+  $('channels').addEventListener('click', (e) => {
+    const c = e.target.closest('.card'); if (!c) return;
+    if (mode === 'desktop') api('/api/tv/watch', { url: c.dataset.u, title: c.dataset.t }).then(() => { toast('Tuning ' + c.dataset.t); poll(); }).catch(err => toast(err.message));
+    else { local.queue = [{ kind: 'tv', url: c.dataset.u, title: c.dataset.t, video: true }]; playLocalAt(0); }
+  });
+
+  // Enter/OK activates focused rows and cards (TV remotes, keyboards).
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target.classList.contains('row') || e.target.classList.contains('card'))) e.target.click();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'desktop') poll(); });
+
+  if (!KEY) toast('Open this page from the QR code / link shown in MacAmp');
+  setMode(mode);
+  loadQueue();
+  poll();
+})();
+</script>
+</body>
+</html>
