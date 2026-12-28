@@ -1,6 +1,0 @@
-[macamp]
-name=MacAmp (EL9)
-baseurl=https://sepiidae.github.io/macamp/rpm/el9
-enabled=1
-gpgcheck=0
-repo_gpgcheck=0

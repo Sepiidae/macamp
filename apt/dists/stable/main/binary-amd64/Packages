@@ -1,19 +1,22 @@
-Package: macamp
+Package: rustyamp
 Architecture: amd64
-Version: 0.2.0-1
+Version: 0.3.0-1
 Priority: optional
 Section: sound
-Maintainer: MacAmp contributors
-Installed-Size: 20757
+Maintainer: RustyAmp contributors
+Installed-Size: 20735
+Provides: macamp
 Depends: libasound2 (>= 1.0.29), libc6 (>= 2.35)
 Recommends: ffmpeg
-Filename: pool/main/m/macamp/macamp_0.2.0_amd64.deb
-Size: 6643260
-MD5sum: 8e25db8f2bec59eecabbd516e8029e0f
-SHA1: 378c1a90a3d8428c56ae0bf80e5aab07e6fc364d
-SHA256: 87808a427e73ab4ca94b186f08b9528fd36ea01651ca3d9147fa9a7d7ea98b99
-SHA512: 2a18fb06f83928c197bad4db6afcf7a5ba703933f21545803011e87562b54055eb83b9548afc9e61ee4e27249efa624c6e942a055f4875740a6f62b15dc3ace5
-Homepage: https://github.com/Sepiidae/macamp
+Conflicts: macamp
+Replaces: macamp
+Filename: pool/main/r/rustyamp/rustyamp_0.3.0_amd64.deb
+Size: 6687640
+MD5sum: 52566b6718079a9b4f07b973a402ad7c
+SHA1: 653756529d63db270fa213c1dddae613722a5ff1
+SHA256: 3e6d49d6f3c8a16eee8e05e1f932832be5e2171e1b7f860f056be389ae9c3d68
+SHA512: bc011c1bdfb47a393fd434c8e337a5983a19776b958ac953b48c7d2fcf03d85a80707b875d10994fd2f1189e4ad39331b6f748f94e665fea8c75d5a4d47c0aa3
+Homepage: https://github.com/Sepiidae/rustyamp
 Description: A classic-style media player with library management, visualizations and an MCP
  server
  A classic-style music and video player: library management, Winamp-style

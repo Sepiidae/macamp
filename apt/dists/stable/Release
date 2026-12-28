@@ -1,19 +1,23 @@
 Architectures: amd64
 Codename: stable
 Components: main
-Date: Mon, 28 Dec 2026 21:02:51 +0000
-Label: MacAmp
-Origin: MacAmp
+Date: Mon, 28 Dec 2026 22:56:22 +0000
+Label: RustyAmp
+Origin: RustyAmp
 Suite: stable
 MD5Sum:
- 337186d48a42a11ef0075ded658a2a87              937 main/binary-amd64/Packages
- 29100d6665467964dab81962bd46f4ac              632 main/binary-amd64/Packages.gz
+ 92cbe0c32d76dfccd1e63a3eba0768f5             1074 Release
+ cb99139a25502f5af842efe73b83809c              999 main/binary-amd64/Packages
+ c3693cce3cd38aea9ea16fcf430fc4ff              662 main/binary-amd64/Packages.gz
 SHA1:
- 632f4ec60edd19dc357a6dc69aff572b23506a84              937 main/binary-amd64/Packages
- 56e16827cf7921fa264b281fa738e02d3835e56c              632 main/binary-amd64/Packages.gz
+ 1ae753968115cc18eeb1a868270c14eacd989117             1074 Release
+ d011ecd9247f020d2f2465c09d3909c5dbc38e34              999 main/binary-amd64/Packages
+ 94297b3d3ff1e27dc7eb54fc94e1f0611e28dbd1              662 main/binary-amd64/Packages.gz
 SHA256:
- 02c5ca756da252db02c46c18420907561a5fffe05937edb6c7b889eb0d48fbbe              937 main/binary-amd64/Packages
- d2995c4adc35be66b72be1bfb0801741389848152176ab308f25413e1637ea0b              632 main/binary-amd64/Packages.gz
+ cbf1fd4d1ef9935bc03be6401b8562c276b1d20abc5b640a20e9b566ece7741c             1074 Release
+ b684e4c4c42d7ecbb1aac67c9bf82edc3d1d0b795a86f894ee476021b3fcb5c1              999 main/binary-amd64/Packages
+ 617890739eaf341846f87473cc4eb24f77fe35a27f58c459f76e23dcd8155333              662 main/binary-amd64/Packages.gz
 SHA512:
- 8de6fee908726c1994a282018d3519748183d294d8e0f05c56925eb022ee7262b9f9e530a1dc1b0d7acfbdf44aa26349588beda7c37981aee7df136a1318a451              937 main/binary-amd64/Packages
- e86c77fb01916dd0f6ced2d56ff0337c392e3fbdcae4d116097956acce75856f1333107caa82ad33c0d7c1c619fd904762c4c6a651aa48a558c9dfacd36741b0              632 main/binary-amd64/Packages.gz
+ 0626b8030c1e74799ae415244684a1600b2d700ddc7e4e03af47b4d8a007ad39af2eabfd9c24a2de892d2f77c3ef69f0d988d02a1ce7e259a5f9b8b8903e7472             1074 Release
+ 1bdefcc601489509eade0c4e1d70c4749e6d6e3a72a6b1564e7fc8457fd2a9cf30cfad771e0857458a9793d601ec379036311776850490f0bfeb76fe720abad4              999 main/binary-amd64/Packages
+ 0ee140534770bf9b8d391ab628063d2bacefb386710fb04cf8f31dca5657fec7a6bd0169312c0431ae46eda6c028dab5ab38c601dc160551c6ab2863e05153ff              662 main/binary-amd64/Packages.gz

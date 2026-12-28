@@ -1,31 +1,31 @@
 {
-  "version": "0.2.0",
-  "notes": "**Full Changelog**: https://github.com/Sepiidae/macamp/compare/v0.1.0...v0.2.0\n",
-  "pub_date": "2026-12-28T21:02:17Z",
+  "version": "0.3.0",
+  "notes": "**Full Changelog**: https://github.com/Sepiidae/rustyamp/compare/v0.2.0...v0.3.0\n",
+  "pub_date": "2026-12-28T22:56:12Z",
   "platforms": {
     "windows-x86_64-msi": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-windows-x86_64.msi",
-      "sha256": "5947a10271117680d306afb5f3635353f208e5ac8eb1f527d8c0c2bdac7beab3"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-windows-x86_64.msi",
+      "sha256": "f3c176a061f2f3f6ac67db2cda1496ff45fa52886dc80b78e9c07f8c8d438e66"
     },
     "macos-aarch64-dmg": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-macos-arm64.dmg",
-      "sha256": "d43020a0c93b7fdbe609fd18a916c40fc697013048461ae8d11204ed51e6c56a"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-macos-arm64.dmg",
+      "sha256": "57d519666e5d54db3ae57efd7f07fe331a0012ebde28927da71805c439770278"
     },
     "macos-x86_64-dmg": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-macos-x86_64.dmg",
-      "sha256": "1d1a1b00add5a570891fb4cdb46eabd039839afdf1b9413f545b25e31c0ea99e"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-macos-x86_64.dmg",
+      "sha256": "27ae837e6bc980bb643f4d7813df208ab91109299a56558c3c6237301b27755e"
     },
     "linux-x86_64-deb": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-linux-x86_64.deb",
-      "sha256": "87808a427e73ab4ca94b186f08b9528fd36ea01651ca3d9147fa9a7d7ea98b99"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-linux-x86_64.deb",
+      "sha256": "3e6d49d6f3c8a16eee8e05e1f932832be5e2171e1b7f860f056be389ae9c3d68"
     },
     "linux-x86_64-rpm": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-el9-x86_64.rpm",
-      "sha256": "1d2066a62f17f1c2fe676d8b923d599d3e4ec54ef06867b2dbc47fb22c53d73b"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-el9-x86_64.rpm",
+      "sha256": "dac02128c22324f115de6b02669072df57b7ccb38560e6061ae103ebd55aa16c"
     },
     "linux-x86_64-tar": {
-      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-linux-x86_64.tar.gz",
-      "sha256": "71a74a3aa2dfc7ca4e729300d63c1d3360a19a163ebfe208e3f70dda5ea5d61d"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-linux-x86_64.tar.gz",
+      "sha256": "3b8d2bf2c114fae5f594f3abe13542cae1dba8b4b18e6c5dea8c26c91b3d54e3"
     }
   }
 }
