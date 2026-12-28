@@ -62,6 +62,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "macamp"
+release = "1.el9"
 summary = "Classic-style media player with visualizations, live TV and an MCP server"
 assets = [
   { source = "target/release/macamp", dest = "/usr/bin/macamp", mode = "755" },

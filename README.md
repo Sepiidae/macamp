@@ -154,30 +154,36 @@ Data lives in the platform data directory (`~/Library/Application Support/MacAmp
 
 Every release has installers for each platform:
 
-| Platform | Installer | Portable |
-|---|---|---|
-| Windows x64 | `macamp-windows-x86_64.msi` (adds `macamp` to PATH) | `.zip` |
-| macOS Apple silicon / Intel | `macamp-macos-arm64.pkg` / `macamp-macos-x86_64.pkg` (links `/usr/local/bin/macamp`) | `.zip` with `MacAmp.app` |
-| Debian / Ubuntu | `macamp-linux-x86_64.deb` | `.tar.gz` |
-| Fedora / RHEL / openSUSE | `macamp-linux-x86_64.rpm` | `.tar.gz` |
+| Platform | Installer |
+|---|---|
+| macOS Apple silicon / Intel | `macamp-macos-arm64.dmg` / `macamp-macos-x86_64.dmg`: open it and drag MacAmp onto Applications. Or `brew install sepiidae/macamp/macamp` |
+| Windows x64 | `macamp-windows-x86_64.msi` (adds `macamp` to PATH); portable `.zip` |
+| Debian 12+ / Ubuntu 22.04+ | `macamp-linux-x86_64.deb`, or the apt repository below; portable `.tar.gz` |
+| RHEL / Rocky / AlmaLinux 9 | `macamp-el9-x86_64.rpm`, or the dnf repository below |
 
-Builds are not code-signed. On macOS, right-click the package and choose Open the first time.
+From the DMG, link the command line tool (for `macamp mcp`) yourself:
+`sudo ln -sf /Applications/MacAmp.app/Contents/MacOS/macamp /usr/local/bin/macamp`. Homebrew does this for you.
+
+Builds are not code-signed. On macOS, right-click MacAmp.app and choose Open the first time
+(Homebrew clears the quarantine flag itself). On EL9, ffmpeg comes from RPM Fusion.
 On Windows, choose *More info → Run anyway*. ffmpeg is recommended for video, live TV and
 uncommon formats (`brew install ffmpeg`, `winget install ffmpeg`, `apt install ffmpeg`).
 
 ## Updates
 
 - **Windows and macOS**: MacAmp checks once a day (turn this off in the ☰ menu). When a newer
-  version exists it offers to download the installer, verifies its SHA-256 and runs it. Command line:
-  `macamp update` or `macamp update --check`.
+  version exists it offers to download it and verifies its SHA-256; on Windows it runs the MSI, on
+  macOS it opens the DMG and swaps in the new MacAmp.app. Command line: `macamp update` or
+  `macamp update --check`.
+- **Homebrew**: `brew upgrade --cask macamp` (the app points you there instead of updating itself).
 - **Linux**: add the package repository and your system updater handles it:
 
   ```sh
   # Debian / Ubuntu
   echo "deb [trusted=yes] https://sepiidae.github.io/macamp/apt stable main" | sudo tee /etc/apt/sources.list.d/macamp.list
   sudo apt update && sudo apt install macamp
-  # Fedora / RHEL
-  sudo curl -fsSL -o /etc/yum.repos.d/macamp.repo https://sepiidae.github.io/macamp/rpm/macamp.repo
+  # RHEL / Rocky / AlmaLinux 9
+  sudo curl -fsSL -o /etc/yum.repos.d/macamp.repo https://sepiidae.github.io/macamp/rpm/el9/macamp.repo
   sudo dnf install macamp
   ```
 
@@ -191,7 +197,8 @@ git tag v0.2.0 && git push --tags
         │
         ▼
 .github/workflows/release.yml
-  build (matrix) ─ macOS .app/.pkg ─ Linux .tar.gz/.deb/.rpm ─ Windows .zip/.msi
+  build (matrix) ─ macOS .dmg ─ Ubuntu 22.04 .deb/.tar.gz ─ Windows .msi/.zip
+  build-el9 (AlmaLinux 9 container) ─ .rpm
         │
         ▼
   release ─ GitHub release with every installer
@@ -199,8 +206,9 @@ git tag v0.2.0 && git push --tags
                            (version, notes, per-platform url + sha256)
           ─ gh-pages branch:
               apt/  dists/stable/…  pool/main/m/macamp/*.deb   (apt-ftparchive)
-              rpm/  repodata/…  x86_64/*.rpm  macamp.repo       (createrepo_c)
+              rpm/el9/  repodata/…  x86_64/*.rpm  macamp.repo   (createrepo_c)
               latest.json, index.html, macamp.gpg (if signed)
+          ─ Sepiidae/homebrew-macamp: Casks/macamp.rb (new version + DMG sha256s)
 ```
 
 | File | Role |
@@ -209,7 +217,8 @@ git tag v0.2.0 && git push --tags
 | `packaging/repo/manifest.py` | Writes `latest.json` |
 | `packaging/repo/publish-repos.sh` | Adds a release to the apt and dnf repositories |
 | `packaging/windows/macamp.wxs` | MSI (WiX v5). Its `UpgradeCode` must never change |
-| `packaging/macos/bundle.sh`, `pkg.sh` | `.app` bundle and installer package |
+| `packaging/macos/bundle.sh`, `dmg.sh` | `.app` bundle and drag-to-install disk image |
+| `packaging/homebrew/cask.py` | Writes the Homebrew cask |
 | `Cargo.toml` `[package.metadata.deb]` / `[…generate-rpm]` | Linux packages |
 
 One-time setup:
@@ -223,6 +232,11 @@ One-time setup:
 3. **Optional repository signing**: put an ASCII-armoured, passphrase-less GPG secret key in the
    `REPO_GPG_PRIVATE_KEY` Actions secret. Without it the repositories are unsigned, which is why the
    instructions above use `trusted=yes`.
+4. **Homebrew tap**: the workflow pushes the cask to `Sepiidae/homebrew-macamp` over SSH with a
+   deploy key. Add the public half as a write-enabled deploy key on the tap repository and the
+   private half as the `HOMEBREW_TAP_DEPLOY_KEY` Actions secret here. Without it the release
+   skips the cask with a warning. Like the update feed, the tap and the release downloads
+   need to be public for people who aren't logged in.
 
 To release: bump `version` in `Cargo.toml`, commit, then tag `v<version>` and push the tag. The
 workflow refuses a tag that doesn't match `Cargo.toml`.

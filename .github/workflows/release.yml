@@ -1,8 +1,9 @@
 name: Release
 
 # Push a tag like v0.2.0 (matching the version in Cargo.toml) to build installers for every
-# platform, publish a GitHub release with an update manifest (latest.json), and add the
-# Linux packages to the apt/dnf repositories on the gh-pages branch.
+# platform (macOS .dmg, Windows .msi, Debian/Ubuntu .deb, EL9 .rpm), publish a GitHub release
+# with an update manifest (latest.json), add the Linux packages to the apt/dnf repositories on
+# the gh-pages branch, and update the Homebrew cask in <owner>/homebrew-macamp.
 
 on:
   push:
@@ -24,6 +25,7 @@ jobs:
         include:
           - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
           - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          # Ubuntu 22.04 (glibc 2.35): the .deb runs on Debian 12+ and Ubuntu 22.04+
           - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
@@ -54,16 +56,15 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package (macOS .app zip + .pkg)
+      - name: Package (macOS .dmg)
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
           packaging/macos/bundle.sh target/${{ matrix.target }}/release/macamp "$VERSION" dist
-          (cd dist && ditto -c -k --keepParent MacAmp.app "macamp-${{ matrix.name }}.zip")
-          packaging/macos/pkg.sh dist/MacAmp.app "$VERSION" "dist/macamp-${{ matrix.name }}.pkg"
+          packaging/macos/dmg.sh dist/MacAmp.app "dist/macamp-${{ matrix.name }}.dmg"
           rm -rf dist/MacAmp.app
 
-      - name: Package (Linux tar.gz + .deb + .rpm)
+      - name: Package (Linux tar.gz + .deb)
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist/macamp
@@ -72,9 +73,8 @@ jobs:
           cp packaging/linux/macamp.desktop dist/macamp/
           tar -C dist -czf dist/macamp-${{ matrix.name }}.tar.gz macamp
           rm -rf dist/macamp
-          cargo install --locked cargo-deb cargo-generate-rpm
+          cargo install --locked cargo-deb
           cargo deb --no-build --target ${{ matrix.target }} -o dist/macamp-${{ matrix.name }}.deb
-          cargo generate-rpm --target ${{ matrix.target }} -o dist/macamp-${{ matrix.name }}.rpm
 
       - name: Package (Windows zip + .msi)
         if: runner.os == 'Windows'
@@ -93,8 +93,42 @@ jobs:
           name: macamp-${{ matrix.name }}
           path: dist/*
 
+  # Built on AlmaLinux 9 so the binary links against EL9's glibc 2.34.
+  build-el9:
+    name: Build el9-x86_64
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    steps:
+      - name: Build dependencies
+        run: |
+          dnf install -y git gcc gcc-c++ make perl pkgconf-pkg-config alsa-lib-devel python3
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: |
+          CARGO_VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "${GITHUB_REF_NAME#v}" != "$CARGO_VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $CARGO_VERSION"; exit 1
+          fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: el9
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package (.rpm)
+        run: |
+          cargo install --locked cargo-generate-rpm
+          mkdir -p dist
+          cargo generate-rpm -o dist/macamp-el9-x86_64.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macamp-el9-x86_64
+          path: dist/*
+
   release:
-    needs: build
+    needs: [build, build-el9]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     env:
@@ -132,8 +166,24 @@ jobs:
             mkdir site && git -C site init -b gh-pages
             git -C site remote add origin "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git"
           fi
-          packaging/repo/publish-repos.sh site dist "$GITHUB_REF_NAME" "$SITE_URL"
+          packaging/repo/publish-repos.sh site dist "$GITHUB_REF_NAME" "$SITE_URL" "$OWNER/macamp"
           cd site
           git add -A
           git commit -m "Repositories: $GITHUB_REF_NAME"
           git push origin gh-pages
+      - name: Update Homebrew cask (<owner>/homebrew-macamp)
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
+            echo "::warning::HOMEBREW_TAP_DEPLOY_KEY is not set; the Homebrew cask was not updated"; exit 0
+          fi
+          mkdir -p ~/.ssh && echo "$HOMEBREW_TAP_DEPLOY_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-macamp.git" tap
+          mkdir -p tap/Casks
+          python3 packaging/homebrew/cask.py "$GITHUB_REF_NAME" dist "$GITHUB_REPOSITORY" > tap/Casks/macamp.rb
+          cd tap
+          git add -A
+          git commit -m "macamp ${GITHUB_REF_NAME#v}" || exit 0
+          git push origin HEAD

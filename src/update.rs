@@ -9,9 +9,9 @@
 //!
 //! The app fetches it (at most once a day, in the background), and if it names a newer
 //! version, offers to download the installer for this platform, checks its SHA-256 and
-//! runs it: the MSI on Windows, the PKG on macOS, the package manager on Linux (or a
-//! self-replace for the tarball build). Linux users who added the apt/dnf repository get
-//! updates through their system updater instead.
+//! runs it: the MSI on Windows; on macOS it opens the DMG and swaps in the new MacAmp.app;
+//! on Linux the package manager (or a self-replace for the tarball build). Linux users who
+//! added the apt/dnf repository, and Homebrew users, get updates through those instead.
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -126,7 +126,7 @@ pub fn platform_key() -> String {
     if cfg!(windows) {
         format!("windows-{arch}-msi")
     } else if cfg!(target_os = "macos") {
-        format!("macos-{arch}-pkg")
+        format!("macos-{arch}-dmg")
     } else {
         let exe = std::env::current_exe().unwrap_or_default();
         let system = exe.starts_with("/usr");
@@ -247,6 +247,9 @@ pub fn install(a: &Available) -> Result<Outcome> {
     if a.kind.ends_with("-rpm") && Path::new("/etc/yum.repos.d/macamp.repo").exists() {
         return Ok(Outcome::Message("MacAmp updates come from its dnf repository: sudo dnf upgrade macamp".into()));
     }
+    if a.kind.ends_with("-dmg") && brew_managed() {
+        return Ok(Outcome::Message("MacAmp was installed with Homebrew: brew upgrade --cask macamp".into()));
+    }
     let file = download(a)?;
     let kind = a.kind.rsplit('-').next().unwrap_or("");
     match kind {
@@ -254,9 +257,9 @@ pub fn install(a: &Available) -> Result<Outcome> {
             std::process::Command::new("msiexec").arg("/i").arg(&file).arg("/passive").spawn()?;
             Ok(Outcome::Quit)
         }
-        "pkg" => {
-            std::process::Command::new("open").arg(&file).spawn()?;
-            Ok(Outcome::Quit)
+        "dmg" => {
+            install_dmg(&file)?;
+            Ok(Outcome::Restart)
         }
         "deb" | "rpm" => {
             std::process::Command::new("xdg-open").arg(&file).spawn().context("could not open the package installer")?;
@@ -277,6 +280,63 @@ pub fn install(a: &Available) -> Result<Outcome> {
         }
         _ => bail!("don't know how to install {}", a.kind),
     }
+}
+
+fn brew_managed() -> bool {
+    ["/opt/homebrew/Caskroom/macamp", "/usr/local/Caskroom/macamp"].iter().any(|p| Path::new(p).exists())
+}
+
+/// The MacAmp.app this binary runs from, or /Applications/MacAmp.app for a bare binary.
+fn app_bundle() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/Applications/MacAmp.app"))
+}
+
+/// Mount the DMG, copy its MacAmp.app next to the installed one, then swap them.
+fn install_dmg(dmg: &Path) -> Result<()> {
+    let mnt = dmg.with_extension("mnt");
+    let _ = std::fs::create_dir_all(&mnt);
+    let st = std::process::Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"])
+        .arg(&mnt)
+        .arg(dmg)
+        .stdout(std::process::Stdio::null())
+        .status()?;
+    if !st.success() {
+        bail!("could not open the disk image");
+    }
+    let result = (|| -> Result<()> {
+        let src = mnt.join("MacAmp.app");
+        if !src.join("Contents/MacOS/macamp").is_file() {
+            bail!("disk image has no MacAmp.app");
+        }
+        let target = app_bundle();
+        let dir = target.parent().ok_or_else(|| anyhow!("bad app path"))?;
+        let staged = dir.join(".MacAmp.app.new");
+        let old = dir.join(".MacAmp.app.old");
+        let _ = std::fs::remove_dir_all(&staged);
+        let _ = std::fs::remove_dir_all(&old);
+        let st = std::process::Command::new("ditto").arg(&src).arg(&staged).status()?;
+        if !st.success() {
+            let _ = std::fs::remove_dir_all(&staged);
+            bail!("can't write to {}", dir.display());
+        }
+        if target.exists() {
+            std::fs::rename(&target, &old)?;
+        }
+        if let Err(e) = std::fs::rename(&staged, &target) {
+            let _ = std::fs::rename(&old, &target);
+            return Err(e.into());
+        }
+        let _ = std::fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    let _ = std::process::Command::new("hdiutil").arg("detach").arg(&mnt).arg("-quiet").status();
+    let _ = std::fs::remove_dir(&mnt);
+    result
 }
 
 #[cfg(unix)]

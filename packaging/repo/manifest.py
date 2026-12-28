@@ -12,10 +12,10 @@ notes = open(sys.argv[4]).read() if len(sys.argv) > 4 and os.path.exists(sys.arg
 
 ASSETS = {
     "windows-x86_64-msi": "macamp-windows-x86_64.msi",
-    "macos-aarch64-pkg": "macamp-macos-arm64.pkg",
-    "macos-x86_64-pkg": "macamp-macos-x86_64.pkg",
+    "macos-aarch64-dmg": "macamp-macos-arm64.dmg",
+    "macos-x86_64-dmg": "macamp-macos-x86_64.dmg",
     "linux-x86_64-deb": "macamp-linux-x86_64.deb",
-    "linux-x86_64-rpm": "macamp-linux-x86_64.rpm",
+    "linux-x86_64-rpm": "macamp-el9-x86_64.rpm",
     "linux-x86_64-tar": "macamp-linux-x86_64.tar.gz",
 }
 
