@@ -1,9 +1,12 @@
 [package]
 name = "macamp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A classic-style media player with library management, visualizations and an MCP server"
 license = "MIT"
+repository = "https://github.com/Sepiidae/macamp"
+readme = "README.md"
+authors = ["MacAmp contributors"]
 
 [dependencies]
 eframe = "0.32"
@@ -25,6 +28,7 @@ tiny_http = "0.12"
 qrcode = { version = "0.14", default-features = false }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
+sha2 = "0.11.3"
 
 [profile.dev]
 opt-level = 2
@@ -35,3 +39,37 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# ---- Linux packages: `cargo deb` and `cargo generate-rpm` (after `cargo build --release`) ----
+
+[package.metadata.deb]
+name = "macamp"
+maintainer = "MacAmp contributors"
+section = "sound"
+priority = "optional"
+depends = "$auto"
+recommends = "ffmpeg"
+extended-description = """\
+A classic-style music and video player: library management, Winamp-style \
+visualizations and classic skins, an equalizer, HDHomeRun live TV, a web remote \
+and a Model Context Protocol server for local AI assistants."""
+assets = [
+  ["target/release/macamp", "usr/bin/", "755"],
+  ["packaging/linux/macamp.desktop", "usr/share/applications/", "644"],
+  ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/macamp.png", "644"],
+  ["README.md", "usr/share/doc/macamp/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "macamp"
+summary = "Classic-style media player with visualizations, live TV and an MCP server"
+assets = [
+  { source = "target/release/macamp", dest = "/usr/bin/macamp", mode = "755" },
+  { source = "packaging/linux/macamp.desktop", dest = "/usr/share/applications/macamp.desktop", mode = "644" },
+  { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/macamp.png", mode = "644" },
+  { source = "README.md", dest = "/usr/share/doc/macamp/README.md", mode = "644", doc = true },
+]
+auto-req = "builtin"
+
+[package.metadata.generate-rpm.recommends]
+ffmpeg = "*"

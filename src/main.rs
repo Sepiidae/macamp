@@ -12,6 +12,7 @@ mod remote;
 mod skin;
 mod tv;
 mod ui;
+mod update;
 mod util;
 mod video;
 mod viz;
@@ -29,6 +30,7 @@ USAGE:
     macamp status                 Print the running player's status as JSON
     macamp <play|pause|toggle|stop|next|previous>
                                   Control the running player
+    macamp update [--check]       Check for a new version and install it
     macamp --help                 Show this help
 ";
 
@@ -55,6 +57,24 @@ fn run(args: Vec<String>) -> anyhow::Result<()> {
             Ok(())
         }
         Some("mcp") => mcp::run(),
+        Some("update") => {
+            match update::check()? {
+                None => println!("macamp {} is up to date", env!("CARGO_PKG_VERSION")),
+                Some(a) => {
+                    println!("macamp {} is available (installed: {})", a.version, env!("CARGO_PKG_VERSION"));
+                    if args.iter().any(|a| a == "--check") {
+                        return Ok(());
+                    }
+                    println!("downloading {} …", a.asset.url);
+                    match update::install(&a)? {
+                        update::Outcome::Quit => println!("installer started"),
+                        update::Outcome::Restart => println!("updated; restart MacAmp"),
+                        update::Outcome::Message(m) => println!("{m}"),
+                    }
+                }
+            }
+            Ok(())
+        }
         Some("scan") => {
             let mut lib = library::Library::open_default()?;
             for f in &args[1..] {

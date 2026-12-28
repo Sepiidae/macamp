@@ -1,0 +1,5 @@
+#!/bin/sh
+# Make the command line tool (and `macamp mcp`) available on PATH.
+mkdir -p /usr/local/bin
+ln -sf /Applications/MacAmp.app/Contents/MacOS/macamp /usr/local/bin/macamp
+exit 0

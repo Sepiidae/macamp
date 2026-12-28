@@ -150,11 +150,82 @@ interfaces on port 8787, so only enable it on networks you trust.
 Data lives in the platform data directory (`~/Library/Application Support/MacAmp`,
 `%APPDATA%\MacAmp`, `~/.local/share/MacAmp`). Set `MACAMP_DATA_DIR` to use a different one.
 
-## Releases
+## Installing
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It builds macOS
-(arm64 and x86_64 `.app`), Linux x86_64 and Windows x86_64 packages and attaches them to a
-GitHub release. macOS builds are ad-hoc signed, not notarized: right-click → Open the first time.
+Every release has installers for each platform:
+
+| Platform | Installer | Portable |
+|---|---|---|
+| Windows x64 | `macamp-windows-x86_64.msi` (adds `macamp` to PATH) | `.zip` |
+| macOS Apple silicon / Intel | `macamp-macos-arm64.pkg` / `macamp-macos-x86_64.pkg` (links `/usr/local/bin/macamp`) | `.zip` with `MacAmp.app` |
+| Debian / Ubuntu | `macamp-linux-x86_64.deb` | `.tar.gz` |
+| Fedora / RHEL / openSUSE | `macamp-linux-x86_64.rpm` | `.tar.gz` |
+
+Builds are not code-signed. On macOS, right-click the package and choose Open the first time.
+On Windows, choose *More info → Run anyway*. ffmpeg is recommended for video, live TV and
+uncommon formats (`brew install ffmpeg`, `winget install ffmpeg`, `apt install ffmpeg`).
+
+## Updates
+
+- **Windows and macOS**: MacAmp checks once a day (turn this off in the ☰ menu). When a newer
+  version exists it offers to download the installer, verifies its SHA-256 and runs it. Command line:
+  `macamp update` or `macamp update --check`.
+- **Linux**: add the package repository and your system updater handles it:
+
+  ```sh
+  # Debian / Ubuntu
+  echo "deb [trusted=yes] https://sepiidae.github.io/macamp/apt stable main" | sudo tee /etc/apt/sources.list.d/macamp.list
+  sudo apt update && sudo apt install macamp
+  # Fedora / RHEL
+  sudo curl -fsSL -o /etc/yum.repos.d/macamp.repo https://sepiidae.github.io/macamp/rpm/macamp.repo
+  sudo dnf install macamp
+  ```
+
+  (If the repository is signed, see its landing page for the `signed-by` form.) The `.tar.gz`
+  build updates itself in place.
+
+### How the release pipeline fits together
+
+```
+git tag v0.2.0 && git push --tags
+        │
+        ▼
+.github/workflows/release.yml
+  build (matrix) ─ macOS .app/.pkg ─ Linux .tar.gz/.deb/.rpm ─ Windows .zip/.msi
+        │
+        ▼
+  release ─ GitHub release with every installer
+          ─ latest.json  ← the update manifest the app reads
+                           (version, notes, per-platform url + sha256)
+          ─ gh-pages branch:
+              apt/  dists/stable/…  pool/main/m/macamp/*.deb   (apt-ftparchive)
+              rpm/  repodata/…  x86_64/*.rpm  macamp.repo       (createrepo_c)
+              latest.json, index.html, macamp.gpg (if signed)
+```
+
+| File | Role |
+|---|---|
+| `src/update.rs` | Update check, download, checksum, install |
+| `packaging/repo/manifest.py` | Writes `latest.json` |
+| `packaging/repo/publish-repos.sh` | Adds a release to the apt and dnf repositories |
+| `packaging/windows/macamp.wxs` | MSI (WiX v5). Its `UpgradeCode` must never change |
+| `packaging/macos/bundle.sh`, `pkg.sh` | `.app` bundle and installer package |
+| `Cargo.toml` `[package.metadata.deb]` / `[…generate-rpm]` | Linux packages |
+
+One-time setup:
+
+1. **Make the update feed reachable.** The app reads
+   `https://github.com/Sepiidae/macamp/releases/latest/download/latest.json`. Release downloads
+   from a private repository need a login, so either make the repository public or point
+   `update::DEFAULT_MANIFEST` at a public host.
+2. **GitHub Pages** (Settings → Pages → deploy from branch `gh-pages`) serves the apt and dnf
+   repositories. It needs a public repository or a paid plan.
+3. **Optional repository signing**: put an ASCII-armoured, passphrase-less GPG secret key in the
+   `REPO_GPG_PRIVATE_KEY` Actions secret. Without it the repositories are unsigned, which is why the
+   instructions above use `trusted=yes`.
+
+To release: bump `version` in `Cargo.toml`, commit, then tag `v<version>` and push the tag. The
+workflow refuses a tag that doesn't match `Cargo.toml`.
 
 ## License
 

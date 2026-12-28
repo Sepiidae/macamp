@@ -102,6 +102,28 @@ enum Action {
     Reveal(PathBuf),
 }
 
+#[derive(Default)]
+struct UpdUi {
+    available: Option<crate::update::Available>,
+    status: String,
+    busy: bool,
+    quit: bool,
+}
+
+impl UpdUi {
+    /// Shared state, with the daily background check already started.
+    fn start() -> Arc<Mutex<UpdUi>> {
+        let u = Arc::new(Mutex::new(UpdUi::default()));
+        let u2 = u.clone();
+        std::thread::spawn(move || {
+            if let Some(a) = crate::update::check_if_due() {
+                u2.lock().available = Some(a);
+            }
+        });
+        u
+    }
+}
+
 struct ScanState {
     running: bool,
     count: usize,
@@ -151,6 +173,8 @@ pub struct App {
     cl_pl_top: usize,
     cl_pl_scroll: f32,
     frames: u64,
+    upd: Arc<Mutex<UpdUi>>,
+    show_update: bool,
     started: Instant,
 }
 
@@ -199,6 +223,8 @@ impl App {
             cl_pl_top: 0,
             cl_pl_scroll: 0.0,
             frames: 0,
+            upd: UpdUi::start(),
+            show_update: false,
             started: Instant::now(),
         }
     }
@@ -845,6 +871,25 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
+                    let more = text_button(ui, "☰", 28.0).on_hover_text("Skins, updates");
+                    egui::Popup::menu(&more).show(|ui| {
+                        if ui.button("Skins…").clicked() {
+                            self.show_skins = true;
+                        }
+                        if ui.button("Web remote…").clicked() {
+                            self.show_remote = true;
+                        }
+                        if ui.button("Check for updates…").clicked() {
+                            self.show_update = true;
+                            self.start_update_check();
+                        }
+                        let mut auto = crate::update::auto_check_enabled();
+                        if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
+                            crate::update::set_auto_check(auto);
+                        }
+                        ui.separator();
+                        ui.label(egui::RichText::new(format!("MacAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
+                    });
                     if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)
                         .on_hover_text("Control MacAmp and stream to phones, tablets and TVs on your network")
                         .clicked()
@@ -1071,6 +1116,7 @@ impl eframe::App for App {
         self.dialogs(ctx, &mut core);
         self.remote_window(ctx);
         self.skins_window(ctx, &mut core);
+        self.update_window(ctx);
 
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_secs(4) {
@@ -1137,6 +1183,111 @@ impl App {
                 core.skin = None;
                 self.toast(format!("Skin {name}: {e}"));
             }
+        }
+    }
+
+    fn start_update_check(&mut self) {
+        let u = self.upd.clone();
+        {
+            let mut g = u.lock();
+            if g.busy {
+                return;
+            }
+            g.busy = true;
+            g.status = "Checking…".into();
+        }
+        std::thread::spawn(move || {
+            let r = crate::update::check();
+            let mut g = u.lock();
+            g.busy = false;
+            match r {
+                Ok(Some(a)) => {
+                    g.status.clear();
+                    g.available = Some(a);
+                }
+                Ok(None) => g.status = format!("MacAmp {} is the latest version.", env!("CARGO_PKG_VERSION")),
+                Err(e) => g.status = format!("Couldn't check for updates: {e:#}"),
+            }
+        });
+    }
+
+    fn update_window(&mut self, ctx: &egui::Context) {
+        if self.upd.lock().quit {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if self.upd.lock().available.is_some() && !self.show_update {
+            self.show_update = true;
+        }
+        if !self.show_update {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        egui::Window::new("Software update").open(&mut open).resizable(false).collapsible(false).default_width(380.0).show(ctx, |ui| {
+            let (avail, status, busy) = {
+                let g = self.upd.lock();
+                (g.available.clone(), g.status.clone(), g.busy)
+            };
+            match &avail {
+                Some(a) => {
+                    ui.label(egui::RichText::new(format!("MacAmp {} is available (you have {}).", a.version, env!("CARGO_PKG_VERSION"))).strong());
+                    if !a.notes.trim().is_empty() {
+                        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                            ui.label(a.notes.trim());
+                        });
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!busy, egui::Button::new("Install update")).clicked() {
+                            let a = a.clone();
+                            let u = self.upd.clone();
+                            {
+                                let mut g = u.lock();
+                                g.busy = true;
+                                g.status = "Downloading…".into();
+                            }
+                            std::thread::spawn(move || {
+                                let r = crate::update::install(&a);
+                                let mut g = u.lock();
+                                g.busy = false;
+                                match r {
+                                    Ok(crate::update::Outcome::Quit) => {
+                                        g.status = "Installer started.".into();
+                                        g.quit = true;
+                                    }
+                                    Ok(crate::update::Outcome::Restart) => g.status = "Updated. Restart MacAmp to use the new version.".into(),
+                                    Ok(crate::update::Outcome::Message(m)) => g.status = m,
+                                    Err(e) => g.status = format!("Update failed: {e:#}"),
+                                }
+                            });
+                        }
+                        if ui.add_enabled(!busy, egui::Button::new("Skip this version")).clicked() {
+                            crate::update::skip_version(&a.version);
+                            self.upd.lock().available = None;
+                            close = true;
+                        }
+                        if ui.button("Later").clicked() {
+                            self.upd.lock().available = None;
+                            close = true;
+                        }
+                    });
+                }
+                None => {
+                    if busy {
+                        ui.spinner();
+                    }
+                    if ui.add_enabled(!busy, egui::Button::new("Check now")).clicked() {
+                        self.start_update_check();
+                    }
+                }
+            }
+            if !status.is_empty() {
+                ui.label(egui::RichText::new(status).color(TEXT_DIM));
+            }
+        });
+        if !open || close {
+            self.show_update = false;
         }
     }
 
