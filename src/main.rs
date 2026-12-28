@@ -1,0 +1,90 @@
+//! MacAmp — a classic-style media player with a music library, visualizations,
+//! video playback and a Model Context Protocol server for local AI assistants.
+
+mod audio;
+mod control;
+mod core;
+mod library;
+mod mcp;
+mod playlist;
+mod probe;
+mod tv;
+mod ui;
+mod util;
+mod video;
+mod viz;
+
+use std::path::PathBuf;
+
+const HELP: &str = "\
+MacAmp — classic-style media player
+
+USAGE:
+    macamp [FILES/FOLDERS...]     Open the player (files are queued and played;
+                                  if a player is already open they're sent to it)
+    macamp mcp                    Run the MCP server on stdio (for AI assistants)
+    macamp scan [FOLDER...]       Add folders to the library and scan them
+    macamp status                 Print the running player's status as JSON
+    macamp <play|pause|toggle|stop|next|previous>
+                                  Control the running player
+    macamp --help                 Show this help
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match run(args) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("macamp: {e:#}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run(args: Vec<String>) -> anyhow::Result<()> {
+    match args.first().map(|s| s.as_str()) {
+        Some("-h") | Some("--help") | Some("help") => {
+            print!("{HELP}");
+            Ok(())
+        }
+        Some("-V") | Some("--version") => {
+            println!("macamp {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Some("mcp") => mcp::run(),
+        Some("scan") => {
+            let mut lib = library::Library::open_default()?;
+            for f in &args[1..] {
+                let added = lib.add_folder(&PathBuf::from(f))?;
+                println!("watching {added}");
+            }
+            let report = lib.scan_all(&mut |n, p| {
+                if n % 100 == 0 {
+                    eprintln!("  {n} files… {}", p.display());
+                }
+            })?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            let _ = control::call("library_changed", serde_json::json!({}));
+            Ok(())
+        }
+        Some(cmd @ ("status" | "play" | "pause" | "toggle" | "stop" | "next" | "previous")) => {
+            let v = control::call(cmd, serde_json::json!({}))?;
+            println!("{}", serde_json::to_string_pretty(&v)?);
+            Ok(())
+        }
+        _ => {
+            let files: Vec<PathBuf> = args.iter().filter(|a| !a.starts_with('-')).map(PathBuf::from).collect();
+            // Hand files to an already-running player instead of opening a second window.
+            if !files.is_empty() && control::is_running() {
+                let abs: Vec<String> = files
+                    .iter()
+                    .map(|f| std::fs::canonicalize(f).unwrap_or(f.clone()).to_string_lossy().to_string())
+                    .collect();
+                control::call("queue_add", serde_json::json!({"paths": abs, "play_now": true}))?;
+                return Ok(());
+            }
+            ui::run(files)
+        }
+    }
+}

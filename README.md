@@ -1,0 +1,132 @@
+# MacAmp
+
+A classic-style desktop media player written in Rust: skinned player, 10-band equalizer,
+playlist editor, retro and MilkDrop-style visualizations, video playback, live TV from
+HDHomeRun tuners, a SQLite music library, and an **MCP server** so local AI assistants can
+drive all of it.
+
+Runs on macOS, Windows and Linux.
+
+## Features
+
+- **Audio**: MP3, AAC/M4A, FLAC, WAV, OGG Vorbis, ALAC, AIFF, decoded in pure Rust (symphonia).
+  Anything else ffmpeg can read (WMA, Opus, APE, AC3, …) goes through ffmpeg automatically.
+- **Video**: MP4, MKV, MOV, AVI, WebM and more, decoded by ffmpeg and synced to the audio clock.
+- **Live TV**: auto-discovers HDHomeRun tuners on your LAN and shows a channel grid. One
+  tuner per channel: the stream is teed to the audio and video decoders.
+- **Internet radio and streams**: add any `http(s)://` URL to the playlist.
+- **Visualizations**
+  - In the player: classic spectrum analyzer with falling peaks, or an oscilloscope (click to switch).
+  - Full-size stage, 10 presets: Hyperspace Tunnel, Nebula Drift, Spectral Fire, Waterfall,
+    Kaleidoscope, Starfield Beat, Radial Burst, Liquid Plasma, Vortex Scope, Classic Analyzer.
+    They use per-pixel feedback warping, beat detection and bass/mid/treble reactivity.
+    Auto-cycle, fullscreen, keyboard switching.
+- **Equalizer**: 10 bands plus preamp, 13 presets, live response curve.
+- **Library**: watched folders, incremental rescans, browse by artist / genre / album, search,
+  ratings, play counts, tag editing (written into the files), duplicate finder, missing-metadata
+  report, saved playlists, and **Organize**, which moves or copies files into
+  `Artist/Album/NN - Title` (or your own pattern), with a preview first.
+- **MCP server**: more than 35 tools, plus resources and prompts, for any MCP client
+  (Claude Desktop, Claude Code, LM Studio, Ollama front-ends, …).
+
+## Requirements
+
+- Rust 1.80+ to build.
+- **ffmpeg** (with ffprobe) on `PATH` for video, live TV, streams and the less common audio
+  formats. Common audio formats play without it.
+  - macOS: `brew install ffmpeg`
+  - Windows: `winget install ffmpeg`
+  - Linux: `sudo apt install ffmpeg`
+- Linux build packages: `libasound2-dev libgtk-3-dev libxkbcommon-dev`.
+
+## Build and run
+
+```sh
+cargo run --release                   # open the player
+cargo run --release -- ~/Music        # open and play a folder
+cargo build --release                 # binary at target/release/macamp
+```
+
+Command line:
+
+```
+macamp [FILES/FOLDERS...]   open the player (or send files to the one already open)
+macamp mcp                  run the MCP server on stdio
+macamp scan [FOLDER...]     add folders to the library and scan them
+macamp status               print the running player's status as JSON
+macamp play|pause|toggle|stop|next|previous
+```
+
+### Keyboard
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| Z / X / C / V / B | prev / play / pause / stop / next | Space | play/pause |
+| ← / → | seek ∓5 s | ↑ / ↓ | volume |
+| N / P | next / previous visualizer preset | F | fullscreen stage (Esc exits) |
+| ⌘O / Ctrl+O | open files | ⌘L / Ctrl+L | open folder |
+| Delete | remove selected playlist items | Enter | play selected |
+
+Click the time display to toggle elapsed/remaining. Click the stage for the next preset;
+double-click for fullscreen. Drag files onto the window to queue them, or onto the
+Library tab to import them.
+
+## Using it with an AI assistant (MCP)
+
+The MCP server is the same binary: `macamp mcp`. Example config for Claude Desktop
+(`~/Library/Application Support/Claude/claude_desktop_config.json`) or any MCP client:
+
+```json
+{
+  "mcpServers": {
+    "macamp": { "command": "/path/to/macamp", "args": ["mcp"] }
+  }
+}
+```
+
+Claude Code: `claude mcp add macamp -- /path/to/macamp mcp`
+
+Library tools work directly on the database, so the player doesn't need to be open. Playback
+tools talk to the running player and launch it if needed.
+
+| Area | Tools |
+|---|---|
+| Player | `player_status`, `player_control`, `player_seek`, `player_volume`, `player_mode`, `equalizer`, `visualization`, `player_show` |
+| Queue | `queue_get`, `queue_add`, `queue_from_library`, `queue_play_index`, `queue_remove`, `queue_move`, `queue_arrange` |
+| Library | `library_search`, `library_browse`, `library_track`, `library_stats`, `library_folders`, `library_scan`, `library_update_tags`, `library_bulk_update_tags`, `library_rate`, `library_organize`, `library_duplicates`, `library_missing_metadata`, `library_cleanup` |
+| TV / streams | `tv_discover`, `tv_channels`, `tv_watch`, `stream_play` |
+| Playlists | `playlist_list`, `playlist_save`, `playlist_load`, `playlist_delete`, `playlist_export_m3u` |
+
+Prompts: `dj_set`, `clean_library`, `organize_library`. Resources: `macamp://player/status`,
+`macamp://player/queue`, `macamp://library/stats`, artists, genres, tracks.
+
+`library_organize` defaults to a dry run. Review the plan before running it with `dry_run: false`.
+
+## How it works
+
+```
+                ┌──────────── GUI (egui) ────────────┐
+  control  ◀──▶ │ Core: queue, transport, EQ, video  │ ◀── tick thread (auto-advance)
+  socket        └───────┬───────────────┬────────────┘
+ (127.0.0.1,            │               │
+  token auth)   decoder thread    VideoPlayer (ffmpeg → RGBA frames,
+     ▲          symphonia/ffmpeg   paced by the audio clock)
+     │                 │
+  macamp mcp      ring buffer ──▶ cpal output callback (EQ, volume) ──▶ viz ring ──▶ FFT/analyzer
+  (stdio JSON-RPC)                                                                    ▼
+     │                                                              mini vis + stage renderer
+     └──▶ SQLite library (WAL; shared by GUI, MCP and CLI)
+```
+
+Data lives in the platform data directory (`~/Library/Application Support/MacAmp`,
+`%APPDATA%\MacAmp`, `~/.local/share/MacAmp`). Set `MACAMP_DATA_DIR` to use a different one.
+
+## Releases
+
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It builds macOS
+(arm64 and x86_64 `.app`), Linux x86_64 and Windows x86_64 packages and attaches them to a
+GitHub release. macOS builds are ad-hoc signed, not notarized: right-click → Open the first time.
+
+## License
+
+MIT
