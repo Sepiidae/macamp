@@ -1,6 +1,6 @@
 //! Classic skins (`.wsz`): a zip of BMP sprite sheets plus `viscolor.txt` and `pledit.txt`.
 //!
-//! MacAmp ships a few original skins (drawn by `examples/gen_skins.rs`). Others can be
+//! RustyAmp ships a few original skins (drawn by `examples/gen_skins.rs`). Others can be
 //! installed from a file or a URL into `<data dir>/skins`.
 
 pub mod layout;
@@ -271,7 +271,7 @@ pub fn install_url(url: &str) -> Result<String> {
     let file = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("skin.wsz");
     let file = crate::util::percent_decode(file);
     let stem = Path::new(&file).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("Downloaded skin").to_string();
-    let tmp_dir = std::env::temp_dir().join(format!("macamp-skin-{}", &crate::util::random_token()[..8]));
+    let tmp_dir = std::env::temp_dir().join(format!("rustyamp-skin-{}", &crate::util::random_token()[..8]));
     std::fs::create_dir_all(&tmp_dir)?;
     let tmp = tmp_dir.join(format!("{}.wsz", crate::util::sanitize_component(&stem)));
     let curl = crate::util::find_tool("curl").ok_or_else(|| anyhow!("curl was not found"))?;

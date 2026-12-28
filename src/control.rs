@@ -1,5 +1,5 @@
 //! Local control channel between the running player and other processes (the MCP server,
-//! or a second `macamp <files>` invocation). Newline-delimited JSON over 127.0.0.1 TCP,
+//! or a second `rustyamp <files>` invocation). Newline-delimited JSON over 127.0.0.1 TCP,
 //! authenticated with a random token stored in a user-only file.
 
 use crate::core::Core;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15161c">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>MacAmp Remote</title>
+<title>RustyAmp Remote</title>
 <style>
   :root {
     --bg: #15161c; --panel: #262833; --hi: #444858; --lo: #0b0c10; --lcd: #030705;
@@ -87,7 +87,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1><span class="dot" id="conn"></span>MACAMP</h1>
+    <h1><span class="dot" id="conn"></span>RUSTYAMP</h1>
     <div class="seg" role="group" aria-label="Output">
       <button id="outDesk" class="on" title="Control the desktop player">DESKTOP</button>
       <button id="outLocal" title="Play on this device">THIS DEVICE</button>
@@ -158,12 +158,12 @@
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
-  if (params.get('k')) { localStorage.setItem('macamp-key', params.get('k')); history.replaceState(null, '', '/'); }
-  const KEY = localStorage.getItem('macamp-key') || '';
+  if (params.get('k')) { localStorage.setItem('rustyamp-key', params.get('k')); history.replaceState(null, '', '/'); }
+  const KEY = localStorage.getItem('rustyamp-key') || '';
   const $ = (id) => document.getElementById(id);
   const video = $('player');
   const hlsNative = video.canPlayType('application/vnd.apple.mpegurl') !== '';
-  let mode = localStorage.getItem('macamp-mode') || 'desktop';
+  let mode = localStorage.getItem('rustyamp-mode') || 'desktop';
   let status = null, tracks = [], channels = [], favOnly = false, seeking = false;
   let local = { queue: [], index: -1, offset: 0, duration: null, transcoded: false, shuffle: false, repeat: 'off' };
 
@@ -173,7 +173,7 @@
   const withKey = (u) => u + (u.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(KEY);
 
   async function api(path, body) {
-    const opts = { headers: { 'X-MacAmp-Key': KEY } };
+    const opts = { headers: { 'X-RustyAmp-Key': KEY } };
     if (body !== undefined) { opts.method = 'POST'; opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
     const r = await fetch(path, opts);
     const j = await r.json().catch(() => ({}));
@@ -184,7 +184,7 @@
 
   // ---------- output mode ----------
   function setMode(m) {
-    mode = m; localStorage.setItem('macamp-mode', m);
+    mode = m; localStorage.setItem('rustyamp-mode', m);
     $('outDesk').classList.toggle('on', m === 'desktop');
     $('outLocal').classList.toggle('on', m === 'local');
     document.querySelectorAll('.deskonly').forEach(e => e.classList.toggle('hidden', m !== 'desktop'));
@@ -228,7 +228,7 @@
   let pollTimer;
   async function poll() {
     clearTimeout(pollTimer);
-    try { render(await api('/api/status')); } catch (e) { $('conn').classList.remove('ok'); if (String(e.message).includes('key')) toast('Access key missing or wrong: rescan the QR code in MacAmp'); }
+    try { render(await api('/api/status')); } catch (e) { $('conn').classList.remove('ok'); if (String(e.message).includes('key')) toast('Access key missing or wrong: rescan the QR code in RustyAmp'); }
     if (mode === 'desktop' && $('tab-queue').offsetParent && status) refreshQueueMarks();
     pollTimer = setTimeout(poll, document.hidden ? 5000 : 1000);
   }
@@ -473,7 +473,7 @@
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'desktop') poll(); });
 
-  if (!KEY) toast('Open this page from the QR code / link shown in MacAmp');
+  if (!KEY) toast('Open this page from the QR code / link shown in RustyAmp');
   setMode(mode);
   loadQueue();
   poll();

@@ -165,7 +165,7 @@ impl App {
 
     fn skin_menu(&mut self, ui: &mut Ui, core: &mut Core) {
         ui.label(egui::RichText::new("Skin").strong());
-        if ui.button("MacAmp (native look)").clicked() {
+        if ui.button("RustyAmp (native look)").clicked() {
             let _ = core.execute("skin", &serde_json::json!({"name": "native"}));
             ui.close();
         }
@@ -262,7 +262,7 @@ impl App {
                 e.display(),
                 if dur > 0.0 { format!(" ({})", fmt_time(dur)) } else { String::new() }
             ),
-            (None, None) => "MacAmp - drop files here".to_string(),
+            (None, None) => "RustyAmp - drop files here".to_string(),
         };
         let mr = lm::AT_MARQUEE;
         let text_w = title.chars().count() as f32 * 5.0;

@@ -1,4 +1,4 @@
-//! MacAmp — a classic-style media player with a music library, visualizations,
+//! RustyAmp — a classic-style media player with a music library, visualizations,
 //! video playback and a Model Context Protocol server for local AI assistants.
 
 mod audio;
@@ -20,18 +20,18 @@ mod viz;
 use std::path::PathBuf;
 
 const HELP: &str = "\
-MacAmp — classic-style media player
+RustyAmp — classic-style media player
 
 USAGE:
-    macamp [FILES/FOLDERS...]     Open the player (files are queued and played;
+    rustyamp [FILES/FOLDERS...]     Open the player (files are queued and played;
                                   if a player is already open they're sent to it)
-    macamp mcp                    Run the MCP server on stdio (for AI assistants)
-    macamp scan [FOLDER...]       Add folders to the library and scan them
-    macamp status                 Print the running player's status as JSON
-    macamp <play|pause|toggle|stop|next|previous>
+    rustyamp mcp                    Run the MCP server on stdio (for AI assistants)
+    rustyamp scan [FOLDER...]       Add folders to the library and scan them
+    rustyamp status                 Print the running player's status as JSON
+    rustyamp <play|pause|toggle|stop|next|previous>
                                   Control the running player
-    macamp update [--check]       Check for a new version and install it
-    macamp --help                 Show this help
+    rustyamp update [--check]       Check for a new version and install it
+    rustyamp --help                 Show this help
 ";
 
 fn main() {
@@ -39,7 +39,7 @@ fn main() {
     let code = match run(args) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("macamp: {e:#}");
+            eprintln!("rustyamp: {e:#}");
             1
         }
     };
@@ -53,22 +53,22 @@ fn run(args: Vec<String>) -> anyhow::Result<()> {
             Ok(())
         }
         Some("-V") | Some("--version") => {
-            println!("macamp {}", env!("CARGO_PKG_VERSION"));
+            println!("rustyamp {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some("mcp") => mcp::run(),
         Some("update") => {
             match update::check()? {
-                None => println!("macamp {} is up to date", env!("CARGO_PKG_VERSION")),
+                None => println!("rustyamp {} is up to date", env!("CARGO_PKG_VERSION")),
                 Some(a) => {
-                    println!("macamp {} is available (installed: {})", a.version, env!("CARGO_PKG_VERSION"));
+                    println!("rustyamp {} is available (installed: {})", a.version, env!("CARGO_PKG_VERSION"));
                     if args.iter().any(|a| a == "--check") {
                         return Ok(());
                     }
                     println!("downloading {} …", a.asset.url);
                     match update::install(&a)? {
                         update::Outcome::Quit => println!("installer started"),
-                        update::Outcome::Restart => println!("updated; restart MacAmp"),
+                        update::Outcome::Restart => println!("updated; restart RustyAmp"),
                         update::Outcome::Message(m) => println!("{m}"),
                     }
                 }

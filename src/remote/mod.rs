@@ -1,7 +1,7 @@
 //! Built-in web remote and LAN streaming.
 //!
 //! When enabled, the player serves a phone/TV-friendly control page on the local network.
-//! Every API and media request must carry the access key (`?k=` or `X-MacAmp-Key`).
+//! Every API and media request must carry the access key (`?k=` or `X-RustyAmp-Key`).
 //! Media can also be streamed *to* the browser:
 //! * browser-playable files are served directly with HTTP Range support (seekable);
 //! * everything else is transcoded by ffmpeg, as progressive MP4/MP3 or, for Safari/iOS,
@@ -199,7 +199,7 @@ fn handle(mut req: Request, core: Arc<Mutex<Core>>) {
     let given = q.get("k").cloned().or_else(|| {
         req.headers()
             .iter()
-            .find(|h| h.field.equiv("X-MacAmp-Key"))
+            .find(|h| h.field.equiv("X-RustyAmp-Key"))
             .map(|h| h.value.as_str().to_string())
     });
     if given.as_deref() != Some(key.as_str()) {
@@ -610,7 +610,7 @@ fn hls_start(body: &Value, core: &Arc<Mutex<Core>>) -> Result<Value> {
         return Err(anyhow!("give track, queue or tv"));
     };
     let sid = crate::util::random_token();
-    let dir = std::env::temp_dir().join(format!("macamp-hls-{sid}"));
+    let dir = std::env::temp_dir().join(format!("rustyamp-hls-{sid}"));
     std::fs::create_dir_all(&dir)?;
     let mut cmd = crate::util::tool_command(ff);
     cmd.args(["-hide_banner", "-loglevel", "error"]);

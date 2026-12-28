@@ -36,16 +36,20 @@ pub fn is_playlist_path(p: &Path) -> bool {
 }
 
 /// Per-user data directory (database, settings, control socket info).
-/// Override with the `MACAMP_DATA_DIR` environment variable.
+/// Override with the `RUSTYAMP_DATA_DIR` environment variable.
 pub fn data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("MACAMP_DATA_DIR") {
+    if let Some(d) = std::env::var_os("RUSTYAMP_DATA_DIR") {
         let d = PathBuf::from(d);
         let _ = std::fs::create_dir_all(&d);
         return d;
     }
-    let d = dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("MacAmp");
+    let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
+    let d = base.join("RustyAmp");
+    // RustyAmp was called MacAmp up to 0.2: carry its library, settings and skins over.
+    let old = base.join("MacAmp");
+    if !d.exists() && old.is_dir() {
+        let _ = std::fs::rename(&old, &d);
+    }
     let _ = std::fs::create_dir_all(&d);
     d
 }

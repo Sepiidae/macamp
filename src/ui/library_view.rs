@@ -31,7 +31,7 @@ impl Default for OrganizeDlg {
     fn default() -> Self {
         OrganizeDlg {
             open: false,
-            dest: dirs::audio_dir().map(|d| d.join("MacAmp Library").to_string_lossy().to_string()).unwrap_or_default(),
+            dest: dirs::audio_dir().map(|d| d.join("RustyAmp Library").to_string_lossy().to_string()).unwrap_or_default(),
             pattern: DEFAULT_PATTERN.to_string(),
             copy: false,
             only_shown: false,

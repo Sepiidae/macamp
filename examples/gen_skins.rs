@@ -1,4 +1,4 @@
-//! Draws MacAmp's bundled classic skins (assets/skins/*.wsz) and the app icon
+//! Draws RustyAmp's bundled classic skins (assets/skins/*.wsz) and the app icon
 //! (assets/icon.png, icon.ico, icon.icns). Everything here is original artwork, generated
 //! from code, released with the project under the MIT license.
 //!
@@ -236,7 +236,7 @@ impl Canvas {
     }
 }
 
-/// MacAmp's own 4x5 pixel font for text.bmp and the labels.
+/// RustyAmp's own 4x5 pixel font for text.bmp and the labels.
 fn font(c: char) -> Option<[&'static str; 5]> {
     let c = c.to_lowercase().next().unwrap_or(c);
     Some(match c {
@@ -396,7 +396,7 @@ fn main_bmp(t: &Theme) -> Canvas {
     let mut c = Canvas::new(275, 116, t.frame);
     frame_fill(&mut c, t, R(0, 0, 275, 116));
     c.bevel(R(0, 0, 275, 116), t.frame_hi, t.frame_lo);
-    title_bar(&mut c, t, R(0, 0, 275, 14), "macamp", true);
+    title_bar(&mut c, t, R(0, 0, 275, 14), "rustyamp", true);
     // display: clutter bar, state, time, visualizer
     sunken(&mut c, t, R(8, 20, 99, 47), t.lcd_bg);
     for y in (23..65).step_by(2) {
@@ -426,8 +426,8 @@ fn main_bmp(t: &Theme) -> Canvas {
 fn titlebar_bmp(t: &Theme) -> Canvas {
     let mut c = Canvas::new(344, 87, t.frame);
     frame_fill(&mut c, t, R(0, 0, 344, 87));
-    title_bar(&mut c, t, layout::main::TITLE_ACTIVE, "macamp", true);
-    title_bar(&mut c, t, layout::main::TITLE_INACTIVE, "macamp", false);
+    title_bar(&mut c, t, layout::main::TITLE_ACTIVE, "rustyamp", true);
+    title_bar(&mut c, t, layout::main::TITLE_INACTIVE, "rustyamp", false);
     title_bar(&mut c, t, layout::main::SHADE_BG_ACTIVE, "", true);
     title_bar(&mut c, t, layout::main::SHADE_BG, "", false);
     // window buttons
@@ -739,7 +739,7 @@ fn pledit_bmp(t: &Theme) -> Canvas {
     // engraving + resize grip on the right
     let br = BOTTOM_RIGHT;
     sunken(&mut c, t, R(br.0 + 6, br.1 + 8, 86, 10), t.lcd_bg);
-    c.text(br.0 + 10, br.1 + 24, "macamp", lerp(t.label, t.frame, 0.4));
+    c.text(br.0 + 10, br.1 + 24, "rustyamp", lerp(t.label, t.frame, 0.4));
     for i in 0..4 {
         for j in 0..=i {
             c.px(br.0 + br.2 - 4 - (i - j) * 2, br.1 + br.3 - 10 + i * 2, t.frame_hi);
@@ -813,7 +813,7 @@ fn write_skin(t: &Theme, dir: &std::path::Path) {
     zip.start_file("PLEDIT.TXT", opts).unwrap();
     zip.write_all(pledit_txt(t).as_bytes()).unwrap();
     zip.start_file("readme.txt", opts).unwrap();
-    zip.write_all(format!("{}\r\nAn original classic skin made for MacAmp. MIT license.\r\n", t.name).as_bytes()).unwrap();
+    zip.write_all(format!("{}\r\nAn original classic skin made for RustyAmp. MIT license.\r\n", t.name).as_bytes()).unwrap();
     zip.finish().unwrap();
     println!("wrote {}", path.display());
 }

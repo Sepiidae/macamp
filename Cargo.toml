@@ -1,12 +1,12 @@
 [package]
-name = "macamp"
-version = "0.2.0"
+name = "rustyamp"
+version = "0.3.0"
 edition = "2021"
 description = "A classic-style media player with library management, visualizations and an MCP server"
 license = "MIT"
-repository = "https://github.com/Sepiidae/macamp"
+repository = "https://github.com/Sepiidae/rustyamp"
 readme = "README.md"
-authors = ["MacAmp contributors"]
+authors = ["RustyAmp contributors"]
 
 [dependencies]
 eframe = "0.32"
@@ -43,34 +43,45 @@ codegen-units = 4
 # ---- Linux packages: `cargo deb` and `cargo generate-rpm` (after `cargo build --release`) ----
 
 [package.metadata.deb]
-name = "macamp"
-maintainer = "MacAmp contributors"
+name = "rustyamp"
+maintainer = "RustyAmp contributors"
 section = "sound"
 priority = "optional"
 depends = "$auto"
 recommends = "ffmpeg"
+# Formerly "macamp": upgrade over it.
+conflicts = "macamp"
+replaces = "macamp"
+provides = "macamp"
 extended-description = """\
 A classic-style music and video player: library management, Winamp-style \
 visualizations and classic skins, an equalizer, HDHomeRun live TV, a web remote \
 and a Model Context Protocol server for local AI assistants."""
 assets = [
-  ["target/release/macamp", "usr/bin/", "755"],
-  ["packaging/linux/macamp.desktop", "usr/share/applications/", "644"],
-  ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/macamp.png", "644"],
-  ["README.md", "usr/share/doc/macamp/README.md", "644"],
+  ["target/release/rustyamp", "usr/bin/", "755"],
+  ["packaging/linux/rustyamp.desktop", "usr/share/applications/", "644"],
+  ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/rustyamp.png", "644"],
+  ["README.md", "usr/share/doc/rustyamp/README.md", "644"],
 ]
 
 [package.metadata.generate-rpm]
-name = "macamp"
+name = "rustyamp"
 release = "1.el9"
 summary = "Classic-style media player with visualizations, live TV and an MCP server"
 assets = [
-  { source = "target/release/macamp", dest = "/usr/bin/macamp", mode = "755" },
-  { source = "packaging/linux/macamp.desktop", dest = "/usr/share/applications/macamp.desktop", mode = "644" },
-  { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/macamp.png", mode = "644" },
-  { source = "README.md", dest = "/usr/share/doc/macamp/README.md", mode = "644", doc = true },
+  { source = "target/release/rustyamp", dest = "/usr/bin/rustyamp", mode = "755" },
+  { source = "packaging/linux/rustyamp.desktop", dest = "/usr/share/applications/rustyamp.desktop", mode = "644" },
+  { source = "assets/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/rustyamp.png", mode = "644" },
+  { source = "README.md", dest = "/usr/share/doc/rustyamp/README.md", mode = "644", doc = true },
 ]
 auto-req = "builtin"
 
 [package.metadata.generate-rpm.recommends]
 ffmpeg = "*"
+
+# Formerly "macamp": upgrade over it.
+[package.metadata.generate-rpm.obsoletes]
+macamp = "< 0.3.0"
+
+[package.metadata.generate-rpm.provides]
+macamp = "*"

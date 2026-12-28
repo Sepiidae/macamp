@@ -158,7 +158,7 @@ impl Engine {
                     let stream = match build_stream(shared.clone()) {
                         Ok(s) => Some(s),
                         Err(e) => {
-                            eprintln!("macamp: audio output unavailable: {e}");
+                            eprintln!("rustyamp: audio output unavailable: {e}");
                             *shared.error.lock() = Some(format!("audio output unavailable: {e}"));
                             None
                         }
@@ -412,7 +412,7 @@ where
             drop(buf);
             shared.played_frames.fetch_add(got, Ordering::Relaxed);
         },
-        |e| eprintln!("macamp: audio stream error: {e}"),
+        |e| eprintln!("rustyamp: audio stream error: {e}"),
         None,
     )?;
     Ok(stream)

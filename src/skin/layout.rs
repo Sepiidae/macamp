@@ -1,6 +1,6 @@
 //! Geometry of the classic skin format: sheet sizes, sprite rectangles inside each sheet and
 //! where each element sits in the 275x116 main / equalizer windows. Shared by the renderer
-//! and by `examples/gen_skins.rs`, which draws MacAmp's own skins to the same layout.
+//! and by `examples/gen_skins.rs`, which draws RustyAmp's own skins to the same layout.
 #![allow(dead_code)]
 
 /// A rectangle in pixels: x, y, width, height.
@@ -19,7 +19,7 @@ impl R {
 pub const WIN_W: i32 = 275;
 pub const WIN_H: i32 = 116;
 
-/// Sheets and the size MacAmp's generator draws them at (third-party skins may differ a bit).
+/// Sheets and the size RustyAmp's generator draws them at (third-party skins may differ a bit).
 pub const SHEETS: &[(&str, i32, i32)] = &[
     ("main", 275, 116),
     ("titlebar", 344, 87),

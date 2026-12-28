@@ -34,6 +34,11 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
         if c.add_paths(&files) > 0 {
             c.play_index(0);
         }
+    } else {
+        let mut c = core.lock();
+        if !c.intro_played {
+            c.play_intro();
+        }
     }
 
     // Queue advancement + periodic settings save, independent of GUI repaints.
@@ -65,7 +70,7 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
                 }
             }),
         ) {
-            eprintln!("macamp: control server unavailable: {e}");
+            eprintln!("rustyamp: control server unavailable: {e}");
         }
     }
 
@@ -73,13 +78,13 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([960.0, 600.0])
-            .with_title("MacAmp")
+            .with_title("RustyAmp")
             .with_drag_and_drop(true),
         ..Default::default()
     };
     let core2 = core.clone();
     let res = eframe::run_native(
-        "MacAmp",
+        "RustyAmp",
         options,
         Box::new(move |cc| {
             skin::setup_style(&cc.egui_ctx);
@@ -425,7 +430,7 @@ impl App {
 
     fn player_panel(&mut self, ui: &mut Ui, core: &mut Core, dt: f32) {
         egui::Frame::new().fill(PANEL).corner_radius(3).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
-            title_strip(ui, "M A C A M P", "");
+            title_strip(ui, "R U S T Y A M P", "");
             let info = core.engine.info();
             let pos = core.engine.position();
             let dur = info.duration.unwrap_or(0.0);
@@ -487,7 +492,7 @@ impl App {
                             e.display(),
                             if dur > 0.0 { format!(" ({})", fmt_time(dur)) } else { String::new() }
                         ),
-                        None => "MacAmp — drop files here, or press ⏏ to open".to_string(),
+                        None => "RustyAmp — drop files here, or press ⏏ to open".to_string(),
                     };
                     let err = core.engine.error();
                     let text = match &err {
@@ -879,6 +884,10 @@ impl App {
                         if ui.button("Web remote…").clicked() {
                             self.show_remote = true;
                         }
+                        if ui.button("Play the intro").clicked() {
+                            self.core.lock().play_intro();
+                            ui.close();
+                        }
                         if ui.button("Check for updates…").clicked() {
                             self.show_update = true;
                             self.start_update_check();
@@ -888,10 +897,10 @@ impl App {
                             crate::update::set_auto_check(auto);
                         }
                         ui.separator();
-                        ui.label(egui::RichText::new(format!("MacAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
+                        ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
                     });
                     if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)
-                        .on_hover_text("Control MacAmp and stream to phones, tablets and TVs on your network")
+                        .on_hover_text("Control RustyAmp and stream to phones, tablets and TVs on your network")
                         .clicked()
                     {
                         self.show_remote = !self.show_remote;
@@ -1145,9 +1154,9 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Developer aid: with MACAMP_SCREENSHOT=out.png, save the window's own pixels after 5 s.
+    /// Developer aid: with RUSTYAMP_SCREENSHOT=out.png, save the window's own pixels after 5 s.
     fn debug_screenshot(&mut self, ctx: &egui::Context) {
-        let Some(path) = std::env::var_os("MACAMP_SCREENSHOT") else { return };
+        let Some(path) = std::env::var_os("RUSTYAMP_SCREENSHOT") else { return };
         if self.frames == 0 && self.started.elapsed() > Duration::from_secs(5) {
             self.frames = 1;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
@@ -1164,7 +1173,7 @@ impl App {
             if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, raw) {
                 let _ = buf.save(&path);
             }
-            eprintln!("macamp: screenshot saved to {}", std::path::Path::new(&path).display());
+            eprintln!("rustyamp: screenshot saved to {}", std::path::Path::new(&path).display());
         }
         ctx.request_repaint();
     }
@@ -1205,7 +1214,7 @@ impl App {
                     g.status.clear();
                     g.available = Some(a);
                 }
-                Ok(None) => g.status = format!("MacAmp {} is the latest version.", env!("CARGO_PKG_VERSION")),
+                Ok(None) => g.status = format!("RustyAmp {} is the latest version.", env!("CARGO_PKG_VERSION")),
                 Err(e) => g.status = format!("Couldn't check for updates: {e:#}"),
             }
         });
@@ -1231,7 +1240,7 @@ impl App {
             };
             match &avail {
                 Some(a) => {
-                    ui.label(egui::RichText::new(format!("MacAmp {} is available (you have {}).", a.version, env!("CARGO_PKG_VERSION"))).strong());
+                    ui.label(egui::RichText::new(format!("RustyAmp {} is available (you have {}).", a.version, env!("CARGO_PKG_VERSION"))).strong());
                     if !a.notes.trim().is_empty() {
                         egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
                             ui.label(a.notes.trim());
@@ -1256,7 +1265,7 @@ impl App {
                                         g.status = "Installer started.".into();
                                         g.quit = true;
                                     }
-                                    Ok(crate::update::Outcome::Restart) => g.status = "Updated. Restart MacAmp to use the new version.".into(),
+                                    Ok(crate::update::Outcome::Restart) => g.status = "Updated. Restart RustyAmp to use the new version.".into(),
                                     Ok(crate::update::Outcome::Message(m)) => g.status = m,
                                     Err(e) => g.status = format!("Update failed: {e:#}"),
                                 }
@@ -1301,7 +1310,7 @@ impl App {
         egui::Window::new("Skins").open(&mut open).resizable(false).default_width(340.0).show(ctx, |ui| {
             ui.label(egui::RichText::new("Classic .wsz skins change the player, equalizer and playlist.").color(TEXT_DIM));
             ui.add_space(4.0);
-            if ui.selectable_label(core.skin.is_none(), "MacAmp (native look)").clicked() {
+            if ui.selectable_label(core.skin.is_none(), "RustyAmp (native look)").clicked() {
                 set = Some("native".into());
             }
             for e in crate::skin::list() {
@@ -1382,7 +1391,7 @@ impl App {
         let mut open = true;
         egui::Window::new("Web remote & streaming").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             let running = crate::remote::is_running();
-            ui.label("Control MacAmp, browse the library, watch live TV, or stream to a phone, tablet or TV browser on the same network.");
+            ui.label("Control RustyAmp, browse the library, watch live TV, or stream to a phone, tablet or TV browser on the same network.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if led_button(ui, if running { "ON" } else { "OFF" }, running, 60.0).clicked() {

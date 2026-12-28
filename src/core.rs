@@ -68,6 +68,21 @@ struct Settings {
     current: Option<usize>,
     #[serde(default)]
     skin: Option<String>,
+    #[serde(default)]
+    intro_played: bool,
+}
+
+/// The startup clip (scripts/make_intro.sh), played once on first launch like a certain
+/// llama-whipping player used to.
+const INTRO_MP3: &[u8] = include_bytes!("../assets/intro.mp3");
+
+/// The intro written out to the data directory, so it plays like any other file.
+pub fn intro_path() -> PathBuf {
+    let p = crate::util::data_dir().join("intro.mp3");
+    if std::fs::metadata(&p).map(|m| m.len() != INTRO_MP3.len() as u64).unwrap_or(true) {
+        let _ = std::fs::write(&p, INTRO_MP3);
+    }
+    p
 }
 
 pub struct Core {
@@ -84,9 +99,11 @@ pub struct Core {
     pub ui_tab_request: Option<Tab>,
     pub library_changed: bool,
     pub playlist_gen: u64,
-    /// Classic skin in use (None = MacAmp's own look); bump `skin_gen` after changing it.
+    /// Classic skin in use (None = RustyAmp's own look); bump `skin_gen` after changing it.
     pub skin: Option<String>,
     pub skin_gen: u64,
+    /// The intro has played once (first launch).
+    pub intro_played: bool,
     rng: Rng,
     history: Vec<usize>,
     fail_streak: usize,
@@ -98,7 +115,7 @@ impl Core {
         let lib = match Library::open_default() {
             Ok(l) => Some(l),
             Err(e) => {
-                eprintln!("macamp: library unavailable: {e}");
+                eprintln!("rustyamp: library unavailable: {e}");
                 None
             }
         };
@@ -117,6 +134,7 @@ impl Core {
             playlist_gen: 0,
             skin: None,
             skin_gen: 0,
+            intro_played: false,
             rng: Rng::new(),
             history: Vec::new(),
             fail_streak: 0,
@@ -148,6 +166,7 @@ impl Core {
             self.viz = v;
         }
         self.skin = s.skin;
+        self.intro_played = s.intro_played;
         if let Some(p) = s.playlist {
             self.playlist = p;
             self.current = s.current.filter(|c| *c < self.playlist.len());
@@ -165,6 +184,7 @@ impl Core {
             playlist: Some(self.playlist.clone()),
             current: self.current,
             skin: self.skin.clone(),
+            intro_played: self.intro_played,
         };
         if let Ok(text) = serde_json::to_string_pretty(&s) {
             let tmp = Self::settings_path().with_extension("json.tmp");
@@ -191,6 +211,22 @@ impl Core {
         }
         self.playlist_gen += 1;
         n
+    }
+
+    /// Play the intro clip, adding it to the playlist if it isn't there.
+    pub fn play_intro(&mut self) {
+        let path = intro_path();
+        let idx = match self.playlist.iter().position(|e| e.path == path) {
+            Some(i) => i,
+            None => {
+                self.playlist.push(entry_for(&path, self.lib.as_ref()));
+                self.playlist_gen += 1;
+                self.playlist.len() - 1
+            }
+        };
+        self.intro_played = true;
+        self.play_index(idx);
+        self.save_settings();
     }
 
     /// Queue a network stream (internet radio, or live TV when `is_video`) and play it.
@@ -686,7 +722,7 @@ impl Core {
             "skin" => {
                 if let Some(name) = s("name") {
                     let name = name.trim();
-                    if name.is_empty() || name.eq_ignore_ascii_case("none") || name.eq_ignore_ascii_case("native") || name.eq_ignore_ascii_case("macamp") {
+                    if name.is_empty() || name.eq_ignore_ascii_case("none") || name.eq_ignore_ascii_case("native") || name.eq_ignore_ascii_case("rustyamp") || name.eq_ignore_ascii_case("macamp") {
                         self.skin = None;
                     } else {
                         let e = crate::skin::find(name).ok_or_else(|| anyhow!("no skin named {name:?}"))?;

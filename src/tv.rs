@@ -107,7 +107,7 @@ fn http_open(url: &str, timeout: Duration) -> Result<TcpStream> {
     let addr = resolve(&u.host, u.port)?;
     let mut s = TcpStream::connect_timeout(&addr, timeout).with_context(|| format!("connecting to {url}"))?;
     s.set_read_timeout(Some(timeout))?;
-    write!(s, "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: MacAmp\r\nConnection: close\r\n\r\n", u.path, u.host)?;
+    write!(s, "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: RustyAmp\r\nConnection: close\r\n\r\n", u.path, u.host)?;
     // Read the header byte-by-byte up to the blank line.
     let mut head = Vec::new();
     let mut b = [0u8; 1];
@@ -431,21 +431,21 @@ pub fn feed_child_url(url: String, stdin: std::process::ChildStdin) {
                 }
             }
         }
-        Err(e) => eprintln!("macamp: live stream: {e}"),
+        Err(e) => eprintln!("rustyamp: live stream: {e}"),
     });
 }
 
 /// ffmpeg input options for live MPEG-TS: probe just enough to find the streams.
 pub const LIVE_INPUT_ARGS: &[&str] = &["-probesize", "100000", "-analyzeduration", "200000", "-fflags", "+nobuffer+discardcorrupt", "-f", "mpegts"];
 
-/// Debug timing (MACAMP_AV_DEBUG): seconds since the last tune started.
+/// Debug timing (RUSTYAMP_AV_DEBUG): seconds since the last tune started.
 pub fn trace(what: &str) {
     static T0: OnceLock<Mutex<Instant>> = OnceLock::new();
     let t0 = T0.get_or_init(|| Mutex::new(Instant::now()));
     if what == "tune" {
         *t0.lock() = Instant::now();
     }
-    if std::env::var_os("MACAMP_AV_DEBUG").is_some() {
+    if std::env::var_os("RUSTYAMP_AV_DEBUG").is_some() {
         eprintln!("trace {:6.3}s {what}", t0.lock().elapsed().as_secs_f64());
     }
 }

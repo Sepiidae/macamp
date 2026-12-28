@@ -9,7 +9,7 @@
 //!
 //! The app fetches it (at most once a day, in the background), and if it names a newer
 //! version, offers to download the installer for this platform, checks its SHA-256 and
-//! runs it: the MSI on Windows; on macOS it opens the DMG and swaps in the new MacAmp.app;
+//! runs it: the MSI on Windows; on macOS it opens the DMG and swaps in the new RustyAmp.app;
 //! on Linux the package manager (or a self-replace for the tarball build). Linux users who
 //! added the apt/dnf repository, and Homebrew users, get updates through those instead.
 
@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_MANIFEST: &str = "https://github.com/Sepiidae/macamp/releases/latest/download/latest.json";
+pub const DEFAULT_MANIFEST: &str = "https://github.com/Sepiidae/rustyamp/releases/latest/download/latest.json";
 const CHECK_EVERY_SECS: i64 = 20 * 3600;
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -95,7 +95,7 @@ pub fn skip_version(v: &str) {
 }
 
 pub fn manifest_url() -> String {
-    std::env::var("MACAMP_UPDATE_URL").unwrap_or_else(|_| DEFAULT_MANIFEST.to_string())
+    std::env::var("RUSTYAMP_UPDATE_URL").unwrap_or_else(|_| DEFAULT_MANIFEST.to_string())
 }
 
 /// `a` is newer than `b` (both "x.y.z", optional leading v; a pre-release suffix sorts lower).
@@ -182,7 +182,7 @@ pub fn check_if_due() -> Option<Available> {
         Ok(Some(a)) if s.skipped.as_deref() != Some(a.version.as_str()) => Some(a),
         Ok(_) => None,
         Err(e) => {
-            eprintln!("macamp: update check failed: {e:#}");
+            eprintln!("rustyamp: update check failed: {e:#}");
             None
         }
     }
@@ -206,8 +206,8 @@ fn sha256_file(p: &Path) -> Result<String> {
 pub fn download(a: &Available) -> Result<PathBuf> {
     let name = a.asset.url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
     let name = crate::util::sanitize_component(&crate::util::percent_decode(name));
-    let name = if name.is_empty() { "macamp-update".to_string() } else { name };
-    let dir = std::env::temp_dir().join(format!("macamp-update-{}", &crate::util::random_token()[..8]));
+    let name = if name.is_empty() { "rustyamp-update".to_string() } else { name };
+    let dir = std::env::temp_dir().join(format!("rustyamp-update-{}", &crate::util::random_token()[..8]));
     std::fs::create_dir_all(&dir)?;
     let file = dir.join(name);
     if let Some(src) = a.asset.url.strip_prefix("file://") {
@@ -241,14 +241,14 @@ pub enum Outcome {
 
 /// Download, verify and start installing.
 pub fn install(a: &Available) -> Result<Outcome> {
-    if a.kind.ends_with("-deb") && Path::new("/etc/apt/sources.list.d/macamp.list").exists() {
-        return Ok(Outcome::Message("MacAmp updates come from its apt repository: sudo apt update && sudo apt upgrade macamp".into()));
+    if a.kind.ends_with("-deb") && Path::new("/etc/apt/sources.list.d/rustyamp.list").exists() {
+        return Ok(Outcome::Message("RustyAmp updates come from its apt repository: sudo apt update && sudo apt upgrade rustyamp".into()));
     }
-    if a.kind.ends_with("-rpm") && Path::new("/etc/yum.repos.d/macamp.repo").exists() {
-        return Ok(Outcome::Message("MacAmp updates come from its dnf repository: sudo dnf upgrade macamp".into()));
+    if a.kind.ends_with("-rpm") && Path::new("/etc/yum.repos.d/rustyamp.repo").exists() {
+        return Ok(Outcome::Message("RustyAmp updates come from its dnf repository: sudo dnf upgrade rustyamp".into()));
     }
     if a.kind.ends_with("-dmg") && brew_managed() {
-        return Ok(Outcome::Message("MacAmp was installed with Homebrew: brew upgrade --cask macamp".into()));
+        return Ok(Outcome::Message("RustyAmp was installed with Homebrew: brew upgrade --cask rustyamp".into()));
     }
     let file = download(a)?;
     let kind = a.kind.rsplit('-').next().unwrap_or("");
@@ -271,9 +271,9 @@ pub fn install(a: &Available) -> Result<Outcome> {
             if !st.success() {
                 bail!("could not unpack the update");
             }
-            let new_bin = dir.join("macamp").join("macamp");
+            let new_bin = dir.join("rustyamp").join("rustyamp");
             if !new_bin.is_file() {
-                bail!("update archive has no macamp binary");
+                bail!("update archive has no rustyamp binary");
             }
             replace_exe(&new_bin)?;
             Ok(Outcome::Restart)
@@ -283,19 +283,19 @@ pub fn install(a: &Available) -> Result<Outcome> {
 }
 
 fn brew_managed() -> bool {
-    ["/opt/homebrew/Caskroom/macamp", "/usr/local/Caskroom/macamp"].iter().any(|p| Path::new(p).exists())
+    ["/opt/homebrew/Caskroom/rustyamp", "/usr/local/Caskroom/rustyamp", "/opt/homebrew/Caskroom/macamp", "/usr/local/Caskroom/macamp"].iter().any(|p| Path::new(p).exists())
 }
 
-/// The MacAmp.app this binary runs from, or /Applications/MacAmp.app for a bare binary.
+/// The RustyAmp.app this binary runs from, or /Applications/RustyAmp.app for a bare binary.
 fn app_bundle() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     exe.ancestors()
         .find(|p| p.extension().is_some_and(|e| e == "app"))
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("/Applications/MacAmp.app"))
+        .unwrap_or_else(|| PathBuf::from("/Applications/RustyAmp.app"))
 }
 
-/// Mount the DMG, copy its MacAmp.app next to the installed one, then swap them.
+/// Mount the DMG, copy its RustyAmp.app next to the installed one, then swap them.
 fn install_dmg(dmg: &Path) -> Result<()> {
     let mnt = dmg.with_extension("mnt");
     let _ = std::fs::create_dir_all(&mnt);
@@ -309,14 +309,14 @@ fn install_dmg(dmg: &Path) -> Result<()> {
         bail!("could not open the disk image");
     }
     let result = (|| -> Result<()> {
-        let src = mnt.join("MacAmp.app");
-        if !src.join("Contents/MacOS/macamp").is_file() {
-            bail!("disk image has no MacAmp.app");
+        let src = mnt.join("RustyAmp.app");
+        if !src.join("Contents/MacOS/rustyamp").is_file() {
+            bail!("disk image has no RustyAmp.app");
         }
         let target = app_bundle();
         let dir = target.parent().ok_or_else(|| anyhow!("bad app path"))?;
-        let staged = dir.join(".MacAmp.app.new");
-        let old = dir.join(".MacAmp.app.old");
+        let staged = dir.join(".RustyAmp.app.new");
+        let old = dir.join(".RustyAmp.app.old");
         let _ = std::fs::remove_dir_all(&staged);
         let _ = std::fs::remove_dir_all(&old);
         let st = std::process::Command::new("ditto").arg(&src).arg(&staged).status()?;
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn downloads_and_verifies_local_asset() {
-        let dir = std::env::temp_dir().join(format!("macamp-upd-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rustyamp-upd-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("pkg.bin");
         std::fs::write(&f, b"hello").unwrap();

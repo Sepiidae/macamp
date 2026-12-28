@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=MacAmp
+Name=RustyAmp
 GenericName=Media Player
 Comment=Classic-style music and video player with visualizations and live TV
-Exec=macamp %F
-Icon=macamp
+Exec=rustyamp %F
+Icon=rustyamp
 Terminal=false
 Categories=AudioVideo;Audio;Video;Player;
 MimeType=audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/ogg;audio/x-wav;audio/x-vorbis+ogg;audio/x-mpegurl;video/mp4;video/x-matroska;video/webm;video/quicktime;

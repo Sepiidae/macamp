@@ -1,6 +1,6 @@
 //! Model Context Protocol server (JSON-RPC 2.0 over stdio).
 //!
-//! Run with `macamp mcp`. Library tools work directly on the SQLite database (the player
+//! Run with `rustyamp mcp`. Library tools work directly on the SQLite database (the player
 //! doesn't need to be open); playback tools drive the running player through the local
 //! control socket and launch it on demand.
 
@@ -78,7 +78,7 @@ fn tools() -> Vec<Value> {
     vec![
         // ---- player ----
         tool("player_status", "Current playback state: track, position/duration, volume, EQ, shuffle/repeat, format details and active visualization.", json!({}), &[]),
-        tool("player_control", "Transport control for the MacAmp player (launches the player if needed).",
+        tool("player_control", "Transport control for the RustyAmp player (launches the player if needed).",
             json!({"action": {"type": "string", "enum": ["play", "pause", "resume", "toggle", "stop", "next", "previous"]}}), &["action"]),
         tool("player_seek", "Seek within the current track.",
             json!({"seconds": {"type": "number"}, "percent": {"type": "number", "minimum": 0, "maximum": 100}, "relative": {"type": "boolean", "description": "Treat 'seconds' as an offset from the current position"}}), &[]),
@@ -165,7 +165,7 @@ fn tools() -> Vec<Value> {
             json!({"url": {"type": "string"}, "title": {"type": "string"}, "video": {"type": "boolean", "description": "true if the stream has video"}}), &["url"]),
         tool("web_remote", "Turn the LAN web remote/streaming server on or off, or get its URL (with access key) to open on a phone or TV.",
             json!({"enabled": {"type": "boolean"}}), &[]),
-        tool("skin", "List classic (.wsz) skins, switch skin ('native' for MacAmp's own look), or install one from a URL or file path and switch to it.",
+        tool("skin", "List classic (.wsz) skins, switch skin ('native' for RustyAmp's own look), or install one from a URL or file path and switch to it.",
             json!({"name": {"type": "string", "description": "Skin to use; omit to just list"}, "install_url": {"type": "string", "description": "https URL of a .wsz file"}, "install_path": {"type": "string", "description": "Local .wsz file"}}), &[]),
         // ---- saved playlists ----
         tool("playlist_list", "List saved playlists.", json!({}), &[]),
@@ -237,8 +237,8 @@ impl Server {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}, "resources": {"listChanged": false}, "prompts": {"listChanged": false}},
-                    "serverInfo": {"name": "macamp", "title": "MacAmp media player", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "MacAmp is a local music/video player with a SQLite-backed library. Use library_search/library_browse to find track ids, then queue_add/queue_from_library to play them. player_* tools control playback (the player window launches automatically). library_organize moves files on disk: always run it with dry_run=true first and get the user's confirmation."
+                    "serverInfo": {"name": "rustyamp", "title": "RustyAmp media player", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": "RustyAmp is a local music/video player with a SQLite-backed library. Use library_search/library_browse to find track ids, then queue_add/queue_from_library to play them. player_* tools control playback (the player window launches automatically). library_organize moves files on disk: always run it with dry_run=true first and get the user's confirmation."
                 }))
             }
             "ping" => Ok(json!({})),
@@ -253,15 +253,15 @@ impl Server {
                 }
             }
             "resources/list" => Ok(json!({"resources": [
-                {"uri": "macamp://player/status", "name": "Player status", "mimeType": "application/json"},
-                {"uri": "macamp://player/queue", "name": "Play queue", "mimeType": "application/json"},
-                {"uri": "macamp://library/stats", "name": "Library statistics", "mimeType": "application/json"},
-                {"uri": "macamp://library/artists", "name": "All artists", "mimeType": "application/json"},
-                {"uri": "macamp://library/genres", "name": "All genres", "mimeType": "application/json"},
+                {"uri": "rustyamp://player/status", "name": "Player status", "mimeType": "application/json"},
+                {"uri": "rustyamp://player/queue", "name": "Play queue", "mimeType": "application/json"},
+                {"uri": "rustyamp://library/stats", "name": "Library statistics", "mimeType": "application/json"},
+                {"uri": "rustyamp://library/artists", "name": "All artists", "mimeType": "application/json"},
+                {"uri": "rustyamp://library/genres", "name": "All genres", "mimeType": "application/json"},
             ]})),
             "resources/templates/list" => Ok(json!({"resourceTemplates": [
-                {"uriTemplate": "macamp://library/track/{id}", "name": "Track details", "mimeType": "application/json"},
-                {"uriTemplate": "macamp://library/artist/{name}/albums", "name": "Albums by artist", "mimeType": "application/json"},
+                {"uriTemplate": "rustyamp://library/track/{id}", "name": "Track details", "mimeType": "application/json"},
+                {"uriTemplate": "rustyamp://library/artist/{name}/albums", "name": "Albums by artist", "mimeType": "application/json"},
             ]})),
             "resources/read" => {
                 let uri = params["uri"].as_str().unwrap_or("").to_string();
@@ -282,7 +282,7 @@ impl Server {
                 let a = &params["arguments"];
                 let text = match name {
                     "dj_set" => Some(format!(
-                        "Act as a DJ using my local MacAmp library. Mood/activity: \"{}\". Target length: about {} minutes. \
+                        "Act as a DJ using my local RustyAmp library. Mood/activity: \"{}\". Target length: about {} minutes. \
                          Use library_stats and library_browse (genres, artists) to understand what I have, library_search to pick tracks, \
                          then queue_add with replace=true and play_now=true. Pick a fitting visualization preset and EQ preset too. \
                          Finish with a short track list.",
@@ -290,13 +290,13 @@ impl Server {
                         a["minutes"].as_str().unwrap_or("60")
                     )),
                     "clean_library" => Some(
-                        "Audit my MacAmp library: call library_stats, library_missing_metadata and library_duplicates. \
+                        "Audit my RustyAmp library: call library_stats, library_missing_metadata and library_duplicates. \
                          Summarize the problems, propose concrete tag fixes (inferring from file paths/folder names where obvious), \
                          and ask me before applying changes with library_update_tags / library_bulk_update_tags."
                             .to_string(),
                     ),
                     "organize_library" => Some(format!(
-                        "Plan reorganizing my MacAmp library into \"{}\" using library_organize with dry_run=true. \
+                        "Plan reorganizing my RustyAmp library into \"{}\" using library_organize with dry_run=true. \
                          Show me a sample of the planned moves and any collisions or 'Unknown' folders, suggest tag fixes first if needed, \
                          and only run with dry_run=false after I confirm.",
                         a["destination"].as_str().unwrap_or("~/Music/Organized")
@@ -319,27 +319,27 @@ impl Server {
     }
 
     fn read_resource(&mut self, uri: &str) -> Result<Value> {
-        if uri == "macamp://player/status" {
+        if uri == "rustyamp://player/status" {
             return control::call("status", json!({})).or_else(|_| Ok(json!({"running": false})));
         }
-        if uri == "macamp://player/queue" {
+        if uri == "rustyamp://player/queue" {
             return control::call("queue_get", json!({"limit": 2000})).or_else(|_| Ok(json!({"running": false})));
         }
         let lib = self.lib()?;
-        if uri == "macamp://library/stats" {
+        if uri == "rustyamp://library/stats" {
             return Ok(lib.stats());
         }
-        if uri == "macamp://library/artists" {
+        if uri == "rustyamp://library/artists" {
             return Ok(json!(lib.artists(None).into_iter().map(|(a, c)| json!({"artist": a, "tracks": c})).collect::<Vec<_>>()));
         }
-        if uri == "macamp://library/genres" {
+        if uri == "rustyamp://library/genres" {
             return Ok(json!(lib.genres().into_iter().map(|(g, c)| json!({"genre": g, "tracks": c})).collect::<Vec<_>>()));
         }
-        if let Some(id) = uri.strip_prefix("macamp://library/track/") {
+        if let Some(id) = uri.strip_prefix("rustyamp://library/track/") {
             let id: i64 = id.parse()?;
             return lib.track(id).map(|t| json!(t)).ok_or_else(|| anyhow!("no track {id}"));
         }
-        if let Some(rest) = uri.strip_prefix("macamp://library/artist/") {
+        if let Some(rest) = uri.strip_prefix("rustyamp://library/artist/") {
             if let Some(name) = rest.strip_suffix("/albums") {
                 let name = percent_decode(name);
                 return Ok(json!(lib.albums(Some(&name))));

@@ -629,7 +629,7 @@ impl Library {
         let mut file_written = true;
         if let Err(e) = write_tags(&path, u) {
             // Still keep the DB edit so the library reflects the user's intent.
-            eprintln!("macamp: could not write tags to {}: {e}", path.display());
+            eprintln!("rustyamp: could not write tags to {}: {e}", path.display());
             file_written = false;
         }
         let set = |col: &str, v: &Option<String>| -> Result<()> {
@@ -931,7 +931,7 @@ mod tests {
 
     #[test]
     fn database_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("macamp-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rustyamp-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut lib = Library::open(&dir.join("t.db")).unwrap();
         let meta = TagMeta { title: Some("One".into()), artist: Some("A".into()), album: Some("X".into()), ..Default::default() };

@@ -11,12 +11,12 @@ version, dist, base = sys.argv[1], sys.argv[2], sys.argv[3].rstrip("/")
 notes = open(sys.argv[4]).read() if len(sys.argv) > 4 and os.path.exists(sys.argv[4]) else ""
 
 ASSETS = {
-    "windows-x86_64-msi": "macamp-windows-x86_64.msi",
-    "macos-aarch64-dmg": "macamp-macos-arm64.dmg",
-    "macos-x86_64-dmg": "macamp-macos-x86_64.dmg",
-    "linux-x86_64-deb": "macamp-linux-x86_64.deb",
-    "linux-x86_64-rpm": "macamp-el9-x86_64.rpm",
-    "linux-x86_64-tar": "macamp-linux-x86_64.tar.gz",
+    "windows-x86_64-msi": "rustyamp-windows-x86_64.msi",
+    "macos-aarch64-dmg": "rustyamp-macos-arm64.dmg",
+    "macos-x86_64-dmg": "rustyamp-macos-x86_64.dmg",
+    "linux-x86_64-deb": "rustyamp-linux-x86_64.deb",
+    "linux-x86_64-rpm": "rustyamp-el9-x86_64.rpm",
+    "linux-x86_64-tar": "rustyamp-linux-x86_64.tar.gz",
 }
 
 def sha256(path):

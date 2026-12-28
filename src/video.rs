@@ -169,7 +169,7 @@ impl VideoPlayer {
                         if shown == 1 {
                             crate::tv::trace("first video frame shown");
                         }
-                        if std::env::var_os("MACAMP_AV_DEBUG").is_some() && (shown <= 3 || shown % 50 == 0) {
+                        if std::env::var_os("RUSTYAMP_AV_DEBUG").is_some() && (shown <= 3 || shown % 50 == 0) {
                             eprintln!("av: frame {shown} target {target:.3}s heard {:.3}s diff {:+.3}s", clock.elapsed(), clock.elapsed() - target);
                         }
                         *frame.lock() = Some(Arc::new(buf));

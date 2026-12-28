@@ -3,7 +3,7 @@ name: Release
 # Push a tag like v0.2.0 (matching the version in Cargo.toml) to build installers for every
 # platform (macOS .dmg, Windows .msi, Debian/Ubuntu .deb, EL9 .rpm), publish a GitHub release
 # with an update manifest (latest.json), add the Linux packages to the apt/dnf repositories on
-# the gh-pages branch, and update the Homebrew cask in <owner>/homebrew-macamp.
+# the gh-pages branch, and update the Homebrew cask in <owner>/homebrew-rustyamp.
 
 on:
   push:
@@ -60,37 +60,37 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
-          packaging/macos/bundle.sh target/${{ matrix.target }}/release/macamp "$VERSION" dist
-          packaging/macos/dmg.sh dist/MacAmp.app "dist/macamp-${{ matrix.name }}.dmg"
-          rm -rf dist/MacAmp.app
+          packaging/macos/bundle.sh target/${{ matrix.target }}/release/rustyamp "$VERSION" dist
+          packaging/macos/dmg.sh dist/RustyAmp.app "dist/rustyamp-${{ matrix.name }}.dmg"
+          rm -rf dist/RustyAmp.app
 
       - name: Package (Linux tar.gz + .deb)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p dist/macamp
-          cp target/${{ matrix.target }}/release/macamp README.md dist/macamp/
-          cp assets/icon.png dist/macamp/macamp.png
-          cp packaging/linux/macamp.desktop dist/macamp/
-          tar -C dist -czf dist/macamp-${{ matrix.name }}.tar.gz macamp
-          rm -rf dist/macamp
+          mkdir -p dist/rustyamp
+          cp target/${{ matrix.target }}/release/rustyamp README.md dist/rustyamp/
+          cp assets/icon.png dist/rustyamp/rustyamp.png
+          cp packaging/linux/rustyamp.desktop dist/rustyamp/
+          tar -C dist -czf dist/rustyamp-${{ matrix.name }}.tar.gz rustyamp
+          rm -rf dist/rustyamp
           cargo install --locked cargo-deb
-          cargo deb --no-build --target ${{ matrix.target }} -o dist/macamp-${{ matrix.name }}.deb
+          cargo deb --no-build --target ${{ matrix.target }} -o dist/rustyamp-${{ matrix.name }}.deb
 
       - name: Package (Windows zip + .msi)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/macamp | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/macamp.exe, README.md dist/macamp/
-          Compress-Archive -Path dist/macamp/* -DestinationPath dist/macamp-${{ matrix.name }}.zip
-          Remove-Item -Recurse dist/macamp
+          New-Item -ItemType Directory -Force dist/rustyamp | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/rustyamp.exe, README.md dist/rustyamp/
+          Compress-Archive -Path dist/rustyamp/* -DestinationPath dist/rustyamp-${{ matrix.name }}.zip
+          Remove-Item -Recurse dist/rustyamp
           dotnet tool install --global wix --version 5.0.2
-          wix build packaging/windows/macamp.wxs -arch x64 -d Version=$env:VERSION -d Exe=target/${{ matrix.target }}/release/macamp.exe -o dist/macamp-${{ matrix.name }}.msi
+          wix build packaging/windows/rustyamp.wxs -arch x64 -d Version=$env:VERSION -d Exe=target/${{ matrix.target }}/release/rustyamp.exe -o dist/rustyamp-${{ matrix.name }}.msi
           Remove-Item dist/*.wixpdb -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macamp-${{ matrix.name }}
+          name: rustyamp-${{ matrix.name }}
           path: dist/*
 
   # Built on AlmaLinux 9 so the binary links against EL9's glibc 2.34.
@@ -121,10 +121,10 @@ jobs:
         run: |
           cargo install --locked cargo-generate-rpm
           mkdir -p dist
-          cargo generate-rpm -o dist/macamp-el9-x86_64.rpm
+          cargo generate-rpm -o dist/rustyamp-el9-x86_64.rpm
       - uses: actions/upload-artifact@v4
         with:
-          name: macamp-el9-x86_64
+          name: rustyamp-el9-x86_64
           path: dist/*
 
   release:
@@ -166,12 +166,12 @@ jobs:
             mkdir site && git -C site init -b gh-pages
             git -C site remote add origin "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git"
           fi
-          packaging/repo/publish-repos.sh site dist "$GITHUB_REF_NAME" "$SITE_URL" "$OWNER/macamp"
+          packaging/repo/publish-repos.sh site dist "$GITHUB_REF_NAME" "$SITE_URL" "$OWNER/rustyamp"
           cd site
           git add -A
           git commit -m "Repositories: $GITHUB_REF_NAME"
           git push origin gh-pages
-      - name: Update Homebrew cask (<owner>/homebrew-macamp)
+      - name: Update Homebrew cask (<owner>/homebrew-rustyamp)
         env:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
@@ -180,10 +180,10 @@ jobs:
           fi
           mkdir -p ~/.ssh && echo "$HOMEBREW_TAP_DEPLOY_KEY" > ~/.ssh/tap && chmod 600 ~/.ssh/tap
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git clone "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-macamp.git" tap
+          git clone "git@github.com:$GITHUB_REPOSITORY_OWNER/homebrew-rustyamp.git" tap
           mkdir -p tap/Casks
-          python3 packaging/homebrew/cask.py "$GITHUB_REF_NAME" dist "$GITHUB_REPOSITORY" > tap/Casks/macamp.rb
+          python3 packaging/homebrew/cask.py "$GITHUB_REF_NAME" dist "$GITHUB_REPOSITORY" > tap/Casks/rustyamp.rb
           cd tap
           git add -A
-          git commit -m "macamp ${GITHUB_REF_NAME#v}" || exit 0
+          git commit -m "rustyamp ${GITHUB_REF_NAME#v}" || exit 0
           git push origin HEAD
