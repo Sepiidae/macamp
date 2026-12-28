@@ -9,6 +9,7 @@ mod mcp;
 mod playlist;
 mod probe;
 mod remote;
+mod skin;
 mod tv;
 mod ui;
 mod util;

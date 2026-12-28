@@ -66,6 +66,8 @@ struct Settings {
     viz: Option<VizSettings>,
     playlist: Option<Vec<Entry>>,
     current: Option<usize>,
+    #[serde(default)]
+    skin: Option<String>,
 }
 
 pub struct Core {
@@ -82,6 +84,9 @@ pub struct Core {
     pub ui_tab_request: Option<Tab>,
     pub library_changed: bool,
     pub playlist_gen: u64,
+    /// Classic skin in use (None = MacAmp's own look); bump `skin_gen` after changing it.
+    pub skin: Option<String>,
+    pub skin_gen: u64,
     rng: Rng,
     history: Vec<usize>,
     fail_streak: usize,
@@ -110,6 +115,8 @@ impl Core {
             ui_tab_request: None,
             library_changed: false,
             playlist_gen: 0,
+            skin: None,
+            skin_gen: 0,
             rng: Rng::new(),
             history: Vec::new(),
             fail_streak: 0,
@@ -140,6 +147,7 @@ impl Core {
         if let Some(v) = s.viz {
             self.viz = v;
         }
+        self.skin = s.skin;
         if let Some(p) = s.playlist {
             self.playlist = p;
             self.current = s.current.filter(|c| *c < self.playlist.len());
@@ -156,6 +164,7 @@ impl Core {
             viz: Some(self.viz.clone()),
             playlist: Some(self.playlist.clone()),
             current: self.current,
+            skin: self.skin.clone(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&s) {
             let tmp = Self::settings_path().with_extension("json.tmp");
@@ -673,6 +682,25 @@ impl Core {
                     "presets": PRESETS, "auto_cycle": self.viz.auto_cycle, "cycle_seconds": self.viz.cycle_secs,
                     "mini_mode": (["spectrum", "oscilloscope", "off"][self.viz.mini_mode.min(2) as usize]),
                 }));
+            }
+            "skin" => {
+                if let Some(name) = s("name") {
+                    let name = name.trim();
+                    if name.is_empty() || name.eq_ignore_ascii_case("none") || name.eq_ignore_ascii_case("native") || name.eq_ignore_ascii_case("macamp") {
+                        self.skin = None;
+                    } else {
+                        let e = crate::skin::find(name).ok_or_else(|| anyhow!("no skin named {name:?}"))?;
+                        crate::skin::load(&e)?;
+                        self.skin = Some(e.name);
+                    }
+                    self.skin_gen += 1;
+                    self.save_settings();
+                }
+                let list: Vec<Value> = crate::skin::list()
+                    .into_iter()
+                    .map(|e| json!({"name": e.name, "builtin": matches!(e.source, crate::skin::Source::Builtin(_))}))
+                    .collect();
+                return Ok(json!({"current": self.skin.clone().unwrap_or_else(|| "native".into()), "skins": list}));
             }
             "show" => {
                 self.ui_tab_request = Some(match s("tab").as_deref() {

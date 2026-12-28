@@ -165,6 +165,8 @@ fn tools() -> Vec<Value> {
             json!({"url": {"type": "string"}, "title": {"type": "string"}, "video": {"type": "boolean", "description": "true if the stream has video"}}), &["url"]),
         tool("web_remote", "Turn the LAN web remote/streaming server on or off, or get its URL (with access key) to open on a phone or TV.",
             json!({"enabled": {"type": "boolean"}}), &[]),
+        tool("skin", "List classic (.wsz) skins, switch skin ('native' for MacAmp's own look), or install one from a URL or file path and switch to it.",
+            json!({"name": {"type": "string", "description": "Skin to use; omit to just list"}, "install_url": {"type": "string", "description": "https URL of a .wsz file"}, "install_path": {"type": "string", "description": "Local .wsz file"}}), &[]),
         // ---- saved playlists ----
         tool("playlist_list", "List saved playlists.", json!({}), &[]),
         tool("playlist_save", "Save a playlist from the current queue or from library track ids.",
@@ -582,6 +584,21 @@ impl Server {
             }
             "stream_play" => player("play_url", args.clone()),
             "web_remote" => player("remote", args.clone()),
+            "skin" => {
+                let mut name = args.get("name").and_then(|v| v.as_str()).map(|s| s.to_string());
+                if let Some(u) = args.get("install_url").and_then(|v| v.as_str()) {
+                    name = Some(crate::skin::install_url(u)?);
+                } else if let Some(p) = args.get("install_path").and_then(|v| v.as_str()) {
+                    name = Some(crate::skin::install_file(std::path::Path::new(p))?);
+                }
+                match name {
+                    Some(n) => player("skin", json!({"name": n})),
+                    None => match control::call("skin", json!({})) {
+                        Ok(v) => Ok(v),
+                        Err(_) => Ok(json!({"skins": crate::skin::list().iter().map(|e| e.name.clone()).collect::<Vec<_>>(), "note": "player not running"})),
+                    },
+                }
+            }
             "playlist_list" => Ok(json!({"playlists": self.lib()?.playlists()})),
             "playlist_save" => {
                 let name = args["name"].as_str().ok_or_else(|| anyhow!("missing name"))?.to_string();

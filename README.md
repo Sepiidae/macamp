@@ -21,6 +21,8 @@ Runs on macOS, Windows and Linux.
     Kaleidoscope, Starfield Beat, Radial Burst, Liquid Plasma, Vortex Scope, Classic Analyzer.
     They use per-pixel feedback warping, beat detection and bass/mid/treble reactivity.
     Auto-cycle, fullscreen, keyboard switching.
+- **Classic skins**: loads Winamp 2.x `.wsz` skins (main window, equalizer, playlist, visualizer
+  colours). Four original skins are built in; install more from a file, a URL or by drag-and-drop.
 - **Equalizer**: 10 bands plus preamp, 13 presets, live response curve.
 - **Library**: watched folders, incremental rescans, browse by artist / genre / album, search,
   ratings, play counts, tag editing (written into the files), duplicate finder, missing-metadata
@@ -98,12 +100,25 @@ tools talk to the running player and launch it if needed.
 | Queue | `queue_get`, `queue_add`, `queue_from_library`, `queue_play_index`, `queue_remove`, `queue_move`, `queue_arrange` |
 | Library | `library_search`, `library_browse`, `library_track`, `library_stats`, `library_folders`, `library_scan`, `library_update_tags`, `library_bulk_update_tags`, `library_rate`, `library_organize`, `library_duplicates`, `library_missing_metadata`, `library_cleanup` |
 | TV / streams | `tv_discover`, `tv_channels`, `tv_watch`, `stream_play`, `web_remote` |
+| Look | `skin` (list, switch, install from URL or file) |
 | Playlists | `playlist_list`, `playlist_save`, `playlist_load`, `playlist_delete`, `playlist_export_m3u` |
 
 Prompts: `dj_set`, `clean_library`, `organize_library`. Resources: `macamp://player/status`,
 `macamp://player/queue`, `macamp://library/stats`, artists, genres, tracks.
 
 `library_organize` defaults to a dry run. Review the plan before running it with `dry_run: false`.
+
+## Skins
+
+Click **SKIN** in the player, or right-click any skinned window. Built in: *Midnight Chrome*,
+*Neon Arcade*, *Copper Console* and *Paper Mint*. They are original artwork drawn by
+`cargo run --example gen_skins`, which also draws the app icon.
+
+Thousands of classic skins are archived at the [Winamp Skin Museum](https://skins.webamp.org).
+Download a `.wsz` and choose **Install from file…**, paste its link into **Install URL**, or drop
+it on the player. Installed skins go in `<data dir>/skins`. If a skin leaves out a sprite sheet,
+MacAmp uses the one from Midnight Chrome. Third-party skins belong to their authors, so none are
+bundled.
 
 ## Web remote
 

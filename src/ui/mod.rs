@@ -1,6 +1,7 @@
 //! The desktop GUI: player, equalizer and playlist on the left; visualizer / video /
 //! library on the right.
 
+mod classic;
 mod library_view;
 mod tv_view;
 pub mod skin;
@@ -143,6 +144,14 @@ pub struct App {
     pending: Vec<Action>,
     toast: Option<(String, Instant)>,
     show_remote: bool,
+    classic: Option<classic::ClassicSkin>,
+    skin_gen: u64,
+    show_skins: bool,
+    skin_url: String,
+    cl_pl_top: usize,
+    cl_pl_scroll: f32,
+    frames: u64,
+    started: Instant,
 }
 
 impl App {
@@ -183,6 +192,14 @@ impl App {
             pending: Vec::new(),
             toast: None,
             show_remote: false,
+            classic: None,
+            skin_gen: u64::MAX,
+            show_skins: false,
+            skin_url: String::new(),
+            cl_pl_top: 0,
+            cl_pl_scroll: 0.0,
+            frames: 0,
+            started: Instant::now(),
         }
     }
 
@@ -193,7 +210,18 @@ impl App {
     // ---- keyboard & drops ----------------------------------------------------------------
 
     fn handle_input(&mut self, ctx: &egui::Context, core: &mut Core) {
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let (skins, rest): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| crate::util::ext_of(p) == "wsz");
+        dropped = rest;
+        for p in skins {
+            match crate::skin::install_file(&p) {
+                Ok(name) => {
+                    let _ = core.execute("skin", &serde_json::json!({ "name": name }));
+                    self.toast(format!("Installed skin {name}"));
+                }
+                Err(e) => self.toast(format!("{e:#}")),
+            }
+        }
         if !dropped.is_empty() {
             if self.tab == Tab::Library {
                 self.import_to_library(&dropped);
@@ -543,6 +571,7 @@ impl App {
                 ui.add_space(6.0);
                 if led_button(ui, "EQ", self.show_eq, 38.0).clicked() { self.show_eq = !self.show_eq; }
                 if led_button(ui, "PL", self.show_pl, 38.0).clicked() { self.show_pl = !self.show_pl; }
+                if text_button(ui, "SKIN", 44.0).on_hover_text("Classic skins").clicked() { self.show_skins = true; }
             });
         });
     }
@@ -1011,8 +1040,16 @@ impl eframe::App for App {
         }
 
         self.handle_input(ctx, &mut core);
+        self.sync_skin(ctx, &mut core);
 
-        if !self.stage_full {
+        if !self.stage_full && self.classic.is_some() {
+            let s = self.classic_scale(ctx.screen_rect().height() - 12.0);
+            egui::SidePanel::left("left_classic")
+                .exact_width(275.0 * s + 12.0)
+                .resizable(false)
+                .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(6)))
+                .show(ctx, |ui| self.classic_panel(ui, &mut core, dt));
+        } else if !self.stage_full {
             egui::SidePanel::left("left")
                 .exact_width(LEFT_W)
                 .resizable(false)
@@ -1033,6 +1070,7 @@ impl eframe::App for App {
 
         self.dialogs(ctx, &mut core);
         self.remote_window(ctx);
+        self.skins_window(ctx, &mut core);
 
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_secs(4) {
@@ -1048,6 +1086,7 @@ impl eframe::App for App {
             }
         }
 
+        self.debug_screenshot(ctx);
         let animate = playing || self.analyzer.a.level > 0.0 || self.tab == Tab::Visualizer;
         drop(core);
         self.run_pending();
@@ -1060,6 +1099,131 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Developer aid: with MACAMP_SCREENSHOT=out.png, save the window's own pixels after 5 s.
+    fn debug_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = std::env::var_os("MACAMP_SCREENSHOT") else { return };
+        if self.frames == 0 && self.started.elapsed() > Duration::from_secs(5) {
+            self.frames = 1;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        }
+        let shot = ctx.input(|i| {
+            i.raw.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(img) = shot {
+            let [w, h] = img.size;
+            let raw: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, raw) {
+                let _ = buf.save(&path);
+            }
+            eprintln!("macamp: screenshot saved to {}", std::path::Path::new(&path).display());
+        }
+        ctx.request_repaint();
+    }
+
+    /// Load the skin the core asks for (on start, or after a change from the menu, MCP or CLI).
+    fn sync_skin(&mut self, ctx: &egui::Context, core: &mut Core) {
+        if self.skin_gen == core.skin_gen {
+            return;
+        }
+        self.skin_gen = core.skin_gen;
+        self.classic = None;
+        let Some(name) = core.skin.clone() else { return };
+        match crate::skin::find(&name).ok_or_else(|| anyhow::anyhow!("not installed")).and_then(|e| crate::skin::load(&e)) {
+            Ok(sk) => self.classic = Some(classic::ClassicSkin::new(ctx, &sk)),
+            Err(e) => {
+                core.skin = None;
+                self.toast(format!("Skin {name}: {e}"));
+            }
+        }
+    }
+
+    fn skins_window(&mut self, ctx: &egui::Context, core: &mut Core) {
+        if !self.show_skins {
+            return;
+        }
+        let mut open = true;
+        let mut set: Option<String> = None;
+        let mut remove: Option<String> = None;
+        egui::Window::new("Skins").open(&mut open).resizable(false).default_width(340.0).show(ctx, |ui| {
+            ui.label(egui::RichText::new("Classic .wsz skins change the player, equalizer and playlist.").color(TEXT_DIM));
+            ui.add_space(4.0);
+            if ui.selectable_label(core.skin.is_none(), "MacAmp (native look)").clicked() {
+                set = Some("native".into());
+            }
+            for e in crate::skin::list() {
+                ui.horizontal(|ui| {
+                    let cur = core.skin.as_deref() == Some(e.name.as_str());
+                    if ui.selectable_label(cur, &e.name).clicked() {
+                        set = Some(e.name.clone());
+                    }
+                    match e.source {
+                        crate::skin::Source::Builtin(_) => {
+                            ui.label(egui::RichText::new("built-in").size(10.0).color(TEXT_DIM));
+                        }
+                        crate::skin::Source::File(_) => {
+                            if ui.small_button("Remove").clicked() {
+                                remove = Some(e.name.clone());
+                            }
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Install from file…").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("Winamp classic skin", &["wsz", "zip"]).pick_file() {
+                        match crate::skin::install_file(&p) {
+                            Ok(name) => set = Some(name),
+                            Err(e) => self.toast(format!("{e:#}")),
+                        }
+                    }
+                }
+                if ui.button("Open skins folder").clicked() {
+                    let d = crate::skin::skins_dir();
+                    let _ = std::fs::create_dir_all(&d);
+                    self.pending.push(Action::Reveal(d));
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.skin_url).hint_text("https://…/skin.wsz").desired_width(230.0));
+                if ui.button("Install URL").clicked() && !self.skin_url.trim().is_empty() {
+                    match crate::skin::install_url(self.skin_url.trim()) {
+                        Ok(name) => {
+                            self.skin_url.clear();
+                            set = Some(name);
+                        }
+                        Err(e) => self.toast(format!("{e:#}")),
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new("Thousands of classic skins are at skins.webamp.org. Download a .wsz and install it here; you can also drop .wsz files on the player.")
+                    .size(10.0)
+                    .color(TEXT_DIM),
+            );
+            ui.label(egui::RichText::new("Right-click a skinned window to switch skins quickly.").size(10.0).color(TEXT_DIM));
+        });
+        if let Some(name) = remove {
+            if core.skin.as_deref() == Some(name.as_str()) {
+                set = Some("native".into());
+            }
+            if let Err(e) = crate::skin::remove(&name) {
+                self.toast(format!("{e}"));
+            }
+        }
+        if let Some(name) = set {
+            if let Err(e) = core.execute("skin", &serde_json::json!({ "name": name })) {
+                self.toast(format!("{e:#}"));
+            }
+        }
+        if !open {
+            self.show_skins = false;
+        }
+    }
+
     fn remote_window(&mut self, ctx: &egui::Context) {
         if !self.show_remote {
             return;
