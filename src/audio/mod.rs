@@ -57,6 +57,8 @@ pub struct Shared {
     balance: AtomicU32,
     pub paused: AtomicBool,
     played_frames: AtomicU64,
+    /// Output latency (seconds, f32 bits): time from the callback until samples are audible.
+    latency: AtomicU32,
     base_secs: Mutex<f64>,
     eq: Mutex<EqSettings>,
     eq_gen: AtomicU64,
@@ -74,8 +76,13 @@ impl Shared {
     }
     /// Current playback position in seconds.
     pub fn position(&self) -> f64 {
+        *self.base_secs.lock() + self.elapsed()
+    }
+    /// Seconds of audio actually heard since the last load/seek (output latency removed).
+    pub fn elapsed(&self) -> f64 {
         let rate = self.sample_rate().max(1) as f64;
-        *self.base_secs.lock() + self.played_frames.load(Ordering::Relaxed) as f64 / rate
+        let lat = f32::from_bits(self.latency.load(Ordering::Relaxed)) as f64;
+        (self.played_frames.load(Ordering::Relaxed) as f64 / rate - lat).max(0.0)
     }
     fn reset_position(&self, secs: f64) {
         self.buffer.lock().clear();
@@ -105,6 +112,7 @@ impl Engine {
             balance: AtomicU32::new(0f32.to_bits()),
             paused: AtomicBool::new(true),
             played_frames: AtomicU64::new(0),
+            latency: AtomicU32::new(0f32.to_bits()),
             base_secs: Mutex::new(0.0),
             eq: Mutex::new(EqSettings::default()),
             eq_gen: AtomicU64::new(1),
@@ -325,7 +333,14 @@ where
     let mut eq_gen = 0u64;
     let stream = device.build_output_stream(
         config,
-        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let ts = info.timestamp();
+            if let Some(d) = ts.playback.duration_since(&ts.callback) {
+                let l = d.as_secs_f32().min(1.0);
+                let old = f32::from_bits(shared.latency.load(Ordering::Relaxed));
+                let new = if old == 0.0 { l } else { old * 0.95 + l * 0.05 };
+                shared.latency.store(new.to_bits(), Ordering::Relaxed);
+            }
             let g = shared.eq_gen.load(Ordering::Relaxed);
             if g != eq_gen {
                 eq_gen = g;

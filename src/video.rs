@@ -35,18 +35,18 @@ impl VideoPlayer {
         let fps = if probe.fps > 0.0 { probe.fps } else { 25.0 };
 
         let mut cmd = crate::util::tool_command(ff);
-        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+        cmd.args(["-hide_banner", "-loglevel", "info", "-nostdin", "-copyts"]);
         if start > 0.0 {
             cmd.args(["-ss", &format!("{start:.3}")]);
         }
         cmd.arg("-i")
             .arg(path)
             .args(["-an", "-sn", "-vf"])
-            .arg(format!("scale={w}:{h}:flags=bilinear,fps={fps:.4}"))
-            .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .arg(format!("scale={w}:{h}:flags=bilinear,showinfo"))
+            .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let child = cmd.spawn().ok()?;
         Self::run(child, None, w, h, fps, start, clock)
     }
@@ -57,14 +57,14 @@ impl VideoPlayer {
         let (w, h, fps) = (1280u32, 720u32, 30000.0 / 1001.0);
         let feed = crate::tv::subscribe(url).ok()?;
         let child = crate::util::tool_command(ff)
-            .args(["-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an", "-sn", "-vf"])
+            .args(["-hide_banner", "-loglevel", "info", "-copyts", "-f", "mpegts", "-i", "pipe:0", "-an", "-sn", "-vf"])
             .arg(format!(
-                "yadif=deint=interlaced,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=30000/1001"
+                "yadif=deint=interlaced,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,showinfo"
             ))
-            .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .ok()?;
         Self::run(child, Some(feed), w, h, fps, 0.0, clock)
@@ -83,6 +83,12 @@ impl VideoPlayer {
             crate::tv::feed_child(rx, stdin);
         }
         let mut stdout = child.stdout.take()?;
+        let (pts_tx, pts_rx) = crossbeam_channel::unbounded::<f64>();
+        if let Some(err) = child.stderr.take() {
+            crate::audio::source::scan_pts(err, "showinfo", move |t| {
+                let _ = pts_tx.send(t);
+            });
+        }
 
         let frame = Arc::new(Mutex::new(None));
         let frame_seq = Arc::new(AtomicU64::new(0));
@@ -97,27 +103,56 @@ impl VideoPlayer {
             std::thread::Builder::new()
                 .name("video".into())
                 .spawn(move || {
+                    let _ = start;
                     let mut idx: u64 = 0;
+                    let mut origin: Option<f64> = None;
+                    let mut shown = 0u64;
                     loop {
                         let mut buf = vec![0u8; frame_bytes];
                         if stdout.read_exact(&mut buf).is_err() || stop.load(Ordering::Relaxed) {
                             return;
                         }
-                        let pts = start + idx as f64 / fps;
+                        let vpts = pts_rx.recv_timeout(Duration::from_millis(500)).ok();
+                        // Time of this frame measured on the "audio heard since start" scale.
+                        let target = match vpts {
+                            Some(v) => {
+                                if origin.is_none() {
+                                    // Wait (briefly) for the audio decoder to report its first timestamp.
+                                    let t0 = std::time::Instant::now();
+                                    while crate::audio::source::audio_origin().is_none() && t0.elapsed() < Duration::from_secs(3) {
+                                        if stop.load(Ordering::Relaxed) {
+                                            return;
+                                        }
+                                        std::thread::sleep(Duration::from_millis(5));
+                                    }
+                                    origin = Some(crate::audio::source::audio_origin().unwrap_or(v));
+                                }
+                                // Follow the audio origin if the audio decoder restarted.
+                                if let Some(a) = crate::audio::source::audio_origin() {
+                                    origin = Some(a);
+                                }
+                                v - origin.unwrap_or(v)
+                            }
+                            None => idx as f64 / fps,
+                        };
                         idx += 1;
-                        // Wait for the audio clock to reach this frame.
-                        let mut clk = clock.position();
-                        while pts > clk + 0.005 {
+                        // Wait for the audio that's actually audible to reach this frame.
+                        let mut clk = clock.elapsed();
+                        while target > clk + 0.005 {
                             if stop.load(Ordering::Relaxed) {
                                 return;
                             }
-                            let wait = (pts - clk).clamp(0.001, 0.02);
+                            let wait = (target - clk).clamp(0.001, 0.02);
                             std::thread::sleep(Duration::from_secs_f64(wait));
-                            clk = clock.position();
+                            clk = clock.elapsed();
                         }
-                        // Drop frames that are hopelessly late (keep the first one).
-                        if idx > 1 && pts < clk - 0.2 {
+                        // Drop frames that are already late to catch up (always show the first).
+                        if shown > 0 && target < clk - 0.12 {
                             continue;
+                        }
+                        shown += 1;
+                        if std::env::var_os("MACAMP_AV_DEBUG").is_some() && (shown <= 3 || shown % 50 == 0) {
+                            eprintln!("av: frame {shown} target {target:.3}s heard {:.3}s diff {:+.3}s", clock.elapsed(), clock.elapsed() - target);
                         }
                         *frame.lock() = Some(Arc::new(buf));
                         frame_seq.fetch_add(1, Ordering::Release);

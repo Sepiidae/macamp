@@ -34,6 +34,33 @@ pub struct TrackInfo {
     pub fps: f64,
 }
 
+/// Presentation time (on ffmpeg's `-copyts` timeline) of the first audio sample produced by
+/// the current timed ffmpeg source. Video frames are scheduled relative to this.
+static AUDIO_ORIGIN: parking_lot::Mutex<Option<f64>> = parking_lot::Mutex::new(None);
+
+pub fn audio_origin() -> Option<f64> {
+    *AUDIO_ORIGIN.lock()
+}
+
+/// Read ffmpeg's stderr, calling `f` with every `pts_time:` value on lines containing `tag`.
+pub fn scan_pts(stderr: std::process::ChildStderr, tag: &'static str, mut f: impl FnMut(f64) + Send + 'static) {
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(stderr).lines().map_while(|l| l.ok()) {
+            if !line.contains(tag) {
+                continue;
+            }
+            if let Some(i) = line.find("pts_time:") {
+                let rest = &line[i + 9..];
+                let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
+                if let Ok(v) = num.parse::<f64>() {
+                    f(v);
+                }
+            }
+        }
+    });
+}
+
 pub trait Source: Send {
     /// Next chunk of interleaved stereo samples at the output rate; `None` at end of stream.
     fn next_chunk(&mut self) -> Option<Vec<f32>>;
@@ -46,7 +73,7 @@ pub fn open_source(path: &Path, out_rate: u32, video: bool) -> Result<(Box<dyn S
     if crate::tv::is_stream(&ps) {
         crate::util::ffmpeg().ok_or_else(|| anyhow!("streams need ffmpeg installed"))?;
         let input = if video { Input::Live(ps.clone()) } else { Input::Url(ps.clone()) };
-        let src = FfmpegSource::with_input(input, out_rate, 0.0)?;
+        let src = FfmpegSource::with_input(input, out_rate, 0.0, video)?;
         let info = TrackInfo {
             duration: None,
             sample_rate: out_rate,
@@ -81,7 +108,7 @@ pub fn open_source(path: &Path, out_rate: u32, video: bool) -> Result<(Box<dyn S
             fps: probe.fps,
         };
         if probe.has_audio {
-            let src = FfmpegSource::new(path, out_rate, 0.0)?;
+            let src = FfmpegSource::with_input(Input::File(path.to_path_buf()), out_rate, 0.0, true)?;
             return Ok((Box::new(src), info));
         }
         info.channels = 0;
@@ -277,6 +304,8 @@ enum Input {
 
 pub struct FfmpegSource {
     input: Input,
+    /// Report sample timestamps (needed when a video stream is synced to this audio).
+    timed: bool,
     rate: u32,
     child: Option<Child>,
     stdout: Option<ChildStdout>,
@@ -285,11 +314,11 @@ pub struct FfmpegSource {
 
 impl FfmpegSource {
     pub fn new(path: &Path, rate: u32, start: f64) -> Result<Self> {
-        Self::with_input(Input::File(path.to_path_buf()), rate, start)
+        Self::with_input(Input::File(path.to_path_buf()), rate, start, false)
     }
 
-    fn with_input(input: Input, rate: u32, start: f64) -> Result<Self> {
-        let mut s = FfmpegSource { input, rate, child: None, stdout: None, leftover: Vec::new() };
+    fn with_input(input: Input, rate: u32, start: f64, timed: bool) -> Result<Self> {
+        let mut s = FfmpegSource { input, timed, rate, child: None, stdout: None, leftover: Vec::new() };
         s.spawn(start)?;
         Ok(s)
     }
@@ -298,7 +327,11 @@ impl FfmpegSource {
         self.kill();
         let ff = crate::util::ffmpeg().ok_or_else(|| anyhow!("ffmpeg not found"))?;
         let mut cmd = crate::util::tool_command(ff);
-        cmd.args(["-hide_banner", "-loglevel", "error"]);
+        cmd.args(["-hide_banner", "-loglevel", if self.timed { "info" } else { "error" }]);
+        if self.timed {
+            cmd.arg("-copyts");
+            *AUDIO_ORIGIN.lock() = None;
+        }
         let mut feed = None;
         match &self.input {
             Input::File(p) => {
@@ -316,13 +349,26 @@ impl FfmpegSource {
                 cmd.args(["-f", "mpegts", "-i", "pipe:0"]);
             }
         }
-        cmd.args(["-vn", "-sn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar"])
+        cmd.args(["-vn", "-sn"]);
+        if self.timed {
+            cmd.args(["-af", "ashowinfo"]);
+        }
+        cmd.args(["-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar"])
             .arg(self.rate.to_string())
             .arg("-")
             .stdin(if feed.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(if self.timed { Stdio::piped() } else { Stdio::null() });
         let mut child = cmd.spawn()?;
+        if let Some(err) = child.stderr.take() {
+            let mut first = true;
+            scan_pts(err, "ashowinfo", move |t| {
+                if first {
+                    first = false;
+                    *AUDIO_ORIGIN.lock() = Some(t);
+                }
+            });
+        }
         if let (Some(rx), Some(stdin)) = (feed, child.stdin.take()) {
             crate::tv::feed_child(rx, stdin);
         }
