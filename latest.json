@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "notes": "**Full Changelog**: https://github.com/Sepiidae/macamp/compare/v0.1.0...v0.2.0\n",
+  "pub_date": "2026-12-28T21:02:17Z",
+  "platforms": {
+    "windows-x86_64-msi": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-windows-x86_64.msi",
+      "sha256": "5947a10271117680d306afb5f3635353f208e5ac8eb1f527d8c0c2bdac7beab3"
+    },
+    "macos-aarch64-dmg": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-macos-arm64.dmg",
+      "sha256": "d43020a0c93b7fdbe609fd18a916c40fc697013048461ae8d11204ed51e6c56a"
+    },
+    "macos-x86_64-dmg": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-macos-x86_64.dmg",
+      "sha256": "1d1a1b00add5a570891fb4cdb46eabd039839afdf1b9413f545b25e31c0ea99e"
+    },
+    "linux-x86_64-deb": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-linux-x86_64.deb",
+      "sha256": "87808a427e73ab4ca94b186f08b9528fd36ea01651ca3d9147fa9a7d7ea98b99"
+    },
+    "linux-x86_64-rpm": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-el9-x86_64.rpm",
+      "sha256": "1d2066a62f17f1c2fe676d8b923d599d3e4ec54ef06867b2dbc47fb22c53d73b"
+    },
+    "linux-x86_64-tar": {
+      "url": "https://github.com/Sepiidae/macamp/releases/download/v0.2.0/macamp-linux-x86_64.tar.gz",
+      "sha256": "71a74a3aa2dfc7ca4e729300d63c1d3360a19a163ebfe208e3f70dda5ea5d61d"
+    }
+  }
+}

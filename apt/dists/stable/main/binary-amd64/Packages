@@ -1,0 +1,22 @@
+Package: macamp
+Architecture: amd64
+Version: 0.2.0-1
+Priority: optional
+Section: sound
+Maintainer: MacAmp contributors
+Installed-Size: 20757
+Depends: libasound2 (>= 1.0.29), libc6 (>= 2.35)
+Recommends: ffmpeg
+Filename: pool/main/m/macamp/macamp_0.2.0_amd64.deb
+Size: 6643260
+MD5sum: 8e25db8f2bec59eecabbd516e8029e0f
+SHA1: 378c1a90a3d8428c56ae0bf80e5aab07e6fc364d
+SHA256: 87808a427e73ab4ca94b186f08b9528fd36ea01651ca3d9147fa9a7d7ea98b99
+SHA512: 2a18fb06f83928c197bad4db6afcf7a5ba703933f21545803011e87562b54055eb83b9548afc9e61ee4e27249efa624c6e942a055f4875740a6f62b15dc3ace5
+Homepage: https://github.com/Sepiidae/macamp
+Description: A classic-style media player with library management, visualizations and an MCP
+ server
+ A classic-style music and video player: library management, Winamp-style
+ visualizations and classic skins, an equalizer, HDHomeRun live TV, a web remote
+ and a Model Context Protocol server for local AI assistants.
+

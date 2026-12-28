@@ -1,0 +1,19 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Mon, 28 Dec 2026 21:02:51 +0000
+Label: MacAmp
+Origin: MacAmp
+Suite: stable
+MD5Sum:
+ 337186d48a42a11ef0075ded658a2a87              937 main/binary-amd64/Packages
+ 29100d6665467964dab81962bd46f4ac              632 main/binary-amd64/Packages.gz
+SHA1:
+ 632f4ec60edd19dc357a6dc69aff572b23506a84              937 main/binary-amd64/Packages
+ 56e16827cf7921fa264b281fa738e02d3835e56c              632 main/binary-amd64/Packages.gz
+SHA256:
+ 02c5ca756da252db02c46c18420907561a5fffe05937edb6c7b889eb0d48fbbe              937 main/binary-amd64/Packages
+ d2995c4adc35be66b72be1bfb0801741389848152176ab308f25413e1637ea0b              632 main/binary-amd64/Packages.gz
+SHA512:
+ 8de6fee908726c1994a282018d3519748183d294d8e0f05c56925eb022ee7262b9f9e530a1dc1b0d7acfbdf44aa26349588beda7c37981aee7df136a1318a451              937 main/binary-amd64/Packages
+ e86c77fb01916dd0f6ced2d56ff0337c392e3fbdcae4d116097956acce75856f1333107caa82ad33c0d7c1c619fd904762c4c6a651aa48a558c9dfacd36741b0              632 main/binary-amd64/Packages.gz

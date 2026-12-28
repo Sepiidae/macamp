@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacAmp package repositories</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;background:#111318;color:#dde}
+pre{background:#1c1f27;padding:.8rem 1rem;border-radius:6px;overflow-x:auto}a{color:#7cd4ff}h1{color:#ffa24a;letter-spacing:.2em}</style></head>
+<body><h1>MACAMP</h1>
+<p>Latest version: <b>0.2.0</b> · <a href="latest.json">latest.json</a> (update manifest)</p>
+<h2>Debian / Ubuntu</h2><pre>echo "deb [trusted=yes] https://sepiidae.github.io/macamp/apt stable main" | sudo tee /etc/apt/sources.list.d/macamp.list
+sudo apt update &amp;&amp; sudo apt install macamp</pre>
+<h2>RHEL / Rocky / AlmaLinux 9</h2><pre>sudo curl -fsSL -o /etc/yum.repos.d/macamp.repo https://sepiidae.github.io/macamp/rpm/el9/macamp.repo
+sudo dnf install macamp</pre>
+<h2>macOS (Homebrew)</h2><pre>brew install sepiidae/macamp/macamp</pre>
+<p>Your package manager then keeps MacAmp current. The Windows MSI and the macOS DMG update themselves from inside the app.</p>
+</body></html>
