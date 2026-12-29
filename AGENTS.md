@@ -38,6 +38,9 @@ the repository is public.
 ## Working conventions
 
 - Build: `cargo build --release`. Tests: `cargo test`. Both must pass before you commit.
+- `main` is protected: no force pushes, no deletion, and changes land through a pull request
+  whose **CI passed** check (`.github/workflows/ci.yml`, Linux/macOS/Windows) is green. Work on a
+  branch, open a PR that says `Fixes #<n>`, and merge once CI passes.
 - Run the app against a scratch data directory: `RUSTYAMP_DATA_DIR=/some/tmp/dir`. Never touch
   the user's real data directory. `RUSTYAMP_SCREENSHOT=out.png` saves a screenshot after 5 s.
 - Bundled skins, icons and the intro clip are generated and original
