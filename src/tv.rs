@@ -355,14 +355,170 @@ struct Tee {
     psi: Arc<Mutex<Option<Chunk>>>,
 }
 
+/// Splits a byte stream into 188-byte MPEG-TS packets, resyncing on the 0x47 sync byte.
+#[derive(Default)]
+struct TsReader {
+    carry: Vec<u8>,
+    synced: bool,
+}
+
+impl TsReader {
+    fn push(&mut self, data: &[u8], mut f: impl FnMut(&[u8])) {
+        self.carry.extend_from_slice(data);
+        if !self.synced {
+            let Some(start) = (0..self.carry.len().saturating_sub(188)).find(|&i| self.carry[i] == 0x47 && self.carry[i + 188] == 0x47) else {
+                return;
+            };
+            self.carry.drain(..start);
+            self.synced = true;
+        }
+        let mut off = 0;
+        while off + 188 <= self.carry.len() {
+            if self.carry[off] != 0x47 {
+                self.synced = false;
+                break;
+            }
+            f(&self.carry[off..off + 188]);
+            off += 188;
+        }
+        self.carry.drain(..off);
+    }
+}
+
+/// PID of a TS packet.
+fn ts_pid(p: &[u8]) -> u16 {
+    (((p[1] & 0x1f) as u16) << 8) | p[2] as u16
+}
+
+/// Offset of a TS packet's payload, if it has one.
+fn ts_payload(p: &[u8]) -> Option<usize> {
+    let off = match (p[3] >> 4) & 0x3 {
+        1 => 4,
+        3 => 5 + p[4] as usize,
+        _ => return None,
+    };
+    (off < 188).then_some(off)
+}
+
+/// The first audio stream in the PMT carried by `psi` (PAT + PMT packets, as the tee sends
+/// them first): its PID and the ffmpeg demuxer for its elementary stream.
+pub fn first_audio_stream(psi: &[u8]) -> Option<(u16, &'static str)> {
+    // reassemble the PMT section from its packets
+    let mut section: Vec<u8> = Vec::new();
+    for p in psi.chunks_exact(188) {
+        if p[0] != 0x47 || ts_pid(p) == 0 {
+            continue;
+        }
+        let off = ts_payload(p)?;
+        if p[1] & 0x40 != 0 {
+            let s = off + 1 + p[off] as usize;
+            if s >= 188 {
+                return None;
+            }
+            section = p[s..].to_vec();
+        } else if !section.is_empty() {
+            section.extend_from_slice(&p[off..]);
+        }
+    }
+    if section.len() < 12 || section[0] != 0x02 {
+        return None;
+    }
+    let len = (((section[1] & 0x0f) as usize) << 8) | section[2] as usize;
+    let end = (3 + len).saturating_sub(4).min(section.len());
+    let pinfo = (((section[10] & 0x0f) as usize) << 8) | section[11] as usize;
+    let mut i = 12 + pinfo;
+    while i + 5 <= end {
+        let stype = section[i];
+        let pid = (((section[i + 1] & 0x1f) as u16) << 8) | section[i + 2] as u16;
+        let ilen = (((section[i + 3] & 0x0f) as usize) << 8) | section[i + 4] as usize;
+        let desc = &section[(i + 5).min(end)..(i + 5 + ilen).min(end)];
+        let has = |tag: u8| {
+            let mut j = 0;
+            while j + 2 <= desc.len() {
+                if desc[j] == tag {
+                    return true;
+                }
+                j += 2 + desc[j + 1] as usize;
+            }
+            false
+        };
+        let fmt = match stype {
+            0x81 => Some("ac3"),
+            0x87 => Some("eac3"),
+            0x0f => Some("aac"),
+            0x03 | 0x04 => Some("mp3"),
+            0x06 if has(0x6a) || has(0x81) => Some("ac3"),
+            0x06 if has(0x7a) || has(0xcc) => Some("eac3"),
+            _ => None,
+        };
+        let is_audio = fmt.is_some() || matches!(stype, 0x11);
+        if is_audio {
+            // LATM AAC (0x11) has no raw demuxer: let ffmpeg read the TS instead
+            return fmt.map(|f| (pid, f));
+        }
+        i += 5 + ilen;
+    }
+    None
+}
+
+/// Pulls one elementary stream out of MPEG-TS as its packets arrive, starting at the first
+/// PES header (whose timestamp it records). ffmpeg's TS demuxer only hands audio on once a
+/// whole PES has arrived (about 0.25 s of broadcast AC-3); this lets decoding start at once.
+pub struct EsExtractor {
+    pid: u16,
+    ts: TsReader,
+    started: bool,
+    /// Presentation time of the first byte emitted, in seconds (90 kHz clock).
+    pub first_pts: Option<f64>,
+}
+
+impl EsExtractor {
+    pub fn new(pid: u16) -> Self {
+        EsExtractor { pid, ts: TsReader::default(), started: false, first_pts: None }
+    }
+
+    pub fn feed(&mut self, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let (pid, started, first_pts) = (self.pid, &mut self.started, &mut self.first_pts);
+        self.ts.push(data, |p| {
+            if ts_pid(p) != pid {
+                return;
+            }
+            let Some(mut off) = ts_payload(p) else { return };
+            if p[1] & 0x40 != 0 {
+                // PES header: 00 00 01 id len(2) flags(2) header_len, optional PTS
+                let h = &p[off..];
+                if h.len() < 9 || h[..3] != [0, 0, 1] {
+                    return;
+                }
+                if !*started {
+                    if h[7] & 0x80 == 0 || h.len() < 14 {
+                        return; // wait for a PES with a timestamp
+                    }
+                    let pts = (((h[9] as u64 >> 1) & 7) << 30) | ((h[10] as u64) << 22) | ((h[11] as u64 >> 1) << 15) | ((h[12] as u64) << 7) | (h[13] as u64 >> 1);
+                    *first_pts = Some(pts as f64 / 90000.0);
+                    *started = true;
+                }
+                off += 9 + h[8] as usize;
+                if off >= 188 {
+                    return;
+                }
+            } else if !*started {
+                return;
+            }
+            out.extend_from_slice(&p[off..]);
+        });
+        out
+    }
+}
+
 /// Watches MPEG-TS packets for the PAT and the PMT it points to (the stream's table of
 /// contents). ffmpeg can't use any audio or video until it has seen them, and broadcasters
 /// repeat them only every few hundred ms; handing them over first lets ffmpeg start on the
 /// bytes already received instead of waiting (and probing) for the next copy.
 #[derive(Default)]
 struct PsiScanner {
-    carry: Vec<u8>,
-    synced: bool,
+    ts: TsReader,
     pat: Option<Vec<u8>>,
     pmt_pid: Option<u16>,
     pmt: Vec<u8>,
@@ -373,41 +529,21 @@ struct PsiScanner {
 impl PsiScanner {
     /// Feed stream bytes; returns PAT + PMT packets once both have been seen in full.
     fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
-        self.carry.extend_from_slice(data);
-        if !self.synced {
-            // find a sync byte that repeats a packet later
-            let start = (0..self.carry.len().saturating_sub(188)).find(|&i| self.carry[i] == 0x47 && self.carry[i + 188] == 0x47)?;
-            self.carry.drain(..start);
-            self.synced = true;
-        }
+        let mut ts = std::mem::take(&mut self.ts);
         let mut found = None;
-        let mut off = 0;
-        while off + 188 <= self.carry.len() {
-            let p = self.carry[off..off + 188].to_vec();
-            off += 188;
-            if p[0] != 0x47 {
-                self.synced = false;
-                break;
-            }
-            if let Some(psi) = self.packet(&p) {
+        ts.push(data, |p| {
+            if let Some(psi) = self.packet(p) {
                 found = Some(psi);
             }
-        }
-        self.carry.drain(..off.min(self.carry.len()));
+        });
+        self.ts = ts;
         found
     }
 
     fn packet(&mut self, p: &[u8]) -> Option<Vec<u8>> {
-        let pid = (((p[1] & 0x1f) as u16) << 8) | p[2] as u16;
+        let pid = ts_pid(p);
         let pusi = p[1] & 0x40 != 0;
-        let payload = match (p[3] >> 4) & 0x3 {
-            1 => 4,
-            3 => 5 + p[4] as usize,
-            _ => return None,
-        };
-        if payload >= 188 {
-            return None;
-        }
+        let payload = ts_payload(p)?;
         if pid == 0 && pusi {
             let s = payload + 1 + p[payload] as usize; // skip pointer field
             if s + 12 > 188 {
@@ -557,6 +693,44 @@ pub fn feed_child(rx: Receiver<Chunk>, mut stdin: std::process::ChildStdin) {
     });
 }
 
+/// Like `feed_child`, writing `first` (already taken from the subscription) before the rest.
+pub fn feed_child_after(first: Chunk, rx: Receiver<Chunk>, mut stdin: std::process::ChildStdin) {
+    std::thread::spawn(move || {
+        if stdin.write_all(&first).is_err() {
+            return;
+        }
+        while let Ok(c) = rx.recv() {
+            if stdin.write_all(&c).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+/// Pump one elementary stream (see `EsExtractor`) out of a subscription into a child's stdin.
+/// `first_pts` receives the stream time of the first byte written.
+pub fn feed_child_es(first: Chunk, rx: Receiver<Chunk>, pid: u16, first_pts: Arc<Mutex<Option<f64>>>, mut stdin: std::process::ChildStdin) {
+    std::thread::spawn(move || {
+        let mut ex = EsExtractor::new(pid);
+        let mut chunk = first;
+        loop {
+            let es = ex.feed(&chunk);
+            if !es.is_empty() {
+                if first_pts.lock().is_none() {
+                    *first_pts.lock() = ex.first_pts;
+                }
+                if stdin.write_all(&es).is_err() {
+                    break;
+                }
+            }
+            match rx.recv() {
+                Ok(c) => chunk = c,
+                Err(_) => break,
+            }
+        }
+    });
+}
+
 /// Like `feed_child`, but connects to the stream on a background thread (never blocks the caller).
 pub fn feed_child_url(url: String, stdin: std::process::ChildStdin) {
     std::thread::spawn(move || match subscribe(&url) {
@@ -656,6 +830,46 @@ mod tests {
         assert_eq!(f.len(), 376);
         assert_eq!(&f[..188], &pat[..]);
         assert_eq!(&f[188..], &pmt[..]);
+    }
+
+    #[test]
+    fn finds_first_audio_and_extracts_it() {
+        let pat = ts_packet(0, true, &[0, 0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe1, 0x00, 0, 0, 0, 0]);
+        // PMT: video 0x101 (MPEG-2), audio 0x102 (ATSC AC-3, type 0x81), audio 0x103
+        let pmt = ts_packet(
+            0x100,
+            true,
+            &[0, 0x02, 0xb0, 28, 0, 1, 0xc1, 0, 0, 0xe1, 0x01, 0xf0, 0, 0x02, 0xe1, 0x01, 0xf0, 0, 0x81, 0xe1, 0x02, 0xf0, 0, 0x81, 0xe1, 0x03, 0xf0, 0, 0, 0, 0, 0],
+        );
+        let mut psi = pat.clone();
+        psi.extend(pmt);
+        assert_eq!(first_audio_stream(&psi), Some((0x102, "ac3")));
+
+        // a continuation packet before the first PES header is skipped
+        let mut stream = ts_packet(0x102, false, &[9, 9, 9]);
+        // PES with PTS = 90000 * 2 (2.0 s): 0x21 0x00 0x0b 0x5f 0x91 -> fields per spec
+        let pts: u64 = 180000;
+        let pes_hdr = [
+            0, 0, 1, 0xbd, 0, 0, 0x80, 0x80, 5,
+            0x21 | (((pts >> 30) as u8 & 7) << 1),
+            (pts >> 22) as u8,
+            (((pts >> 15) as u8) << 1) | 1,
+            (pts >> 7) as u8,
+            ((pts as u8) << 1) | 1,
+            0x0b, 0x77, 0xaa,
+        ];
+        stream.extend(ts_packet(0x102, true, &pes_hdr));
+        stream.extend(ts_packet(0x101, true, &[0, 0, 1, 0xe0]));
+        stream.extend(ts_packet(0x102, false, &[0x55; 184]));
+        let mut ex = EsExtractor::new(0x102);
+        let mut out = Vec::new();
+        for c in stream.chunks(77) {
+            out.extend(ex.feed(c));
+        }
+        assert_eq!(ex.first_pts, Some(2.0));
+        assert_eq!(&out[..3], &[0x0b, 0x77, 0xaa]);
+        // rest of the first payload (padding) + the whole continuation payload
+        assert_eq!(out.len(), (188 - 4 - 14) + 184);
     }
 
     #[test]
