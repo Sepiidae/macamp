@@ -351,6 +351,112 @@ type Chunk = Arc<Vec<u8>>;
 
 struct Tee {
     subs: Arc<Mutex<Vec<Sender<Chunk>>>>,
+    /// The stream's latest PAT + PMT packets, sent first to anyone who joins later.
+    psi: Arc<Mutex<Option<Chunk>>>,
+}
+
+/// Watches MPEG-TS packets for the PAT and the PMT it points to (the stream's table of
+/// contents). ffmpeg can't use any audio or video until it has seen them, and broadcasters
+/// repeat them only every few hundred ms; handing them over first lets ffmpeg start on the
+/// bytes already received instead of waiting (and probing) for the next copy.
+#[derive(Default)]
+struct PsiScanner {
+    carry: Vec<u8>,
+    synced: bool,
+    pat: Option<Vec<u8>>,
+    pmt_pid: Option<u16>,
+    pmt: Vec<u8>,
+    pmt_need: usize,
+    pmt_have: usize,
+}
+
+impl PsiScanner {
+    /// Feed stream bytes; returns PAT + PMT packets once both have been seen in full.
+    fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+        self.carry.extend_from_slice(data);
+        if !self.synced {
+            // find a sync byte that repeats a packet later
+            let start = (0..self.carry.len().saturating_sub(188)).find(|&i| self.carry[i] == 0x47 && self.carry[i + 188] == 0x47)?;
+            self.carry.drain(..start);
+            self.synced = true;
+        }
+        let mut found = None;
+        let mut off = 0;
+        while off + 188 <= self.carry.len() {
+            let p = self.carry[off..off + 188].to_vec();
+            off += 188;
+            if p[0] != 0x47 {
+                self.synced = false;
+                break;
+            }
+            if let Some(psi) = self.packet(&p) {
+                found = Some(psi);
+            }
+        }
+        self.carry.drain(..off.min(self.carry.len()));
+        found
+    }
+
+    fn packet(&mut self, p: &[u8]) -> Option<Vec<u8>> {
+        let pid = (((p[1] & 0x1f) as u16) << 8) | p[2] as u16;
+        let pusi = p[1] & 0x40 != 0;
+        let payload = match (p[3] >> 4) & 0x3 {
+            1 => 4,
+            3 => 5 + p[4] as usize,
+            _ => return None,
+        };
+        if payload >= 188 {
+            return None;
+        }
+        if pid == 0 && pusi {
+            let s = payload + 1 + p[payload] as usize; // skip pointer field
+            if s + 12 > 188 {
+                return None;
+            }
+            let len = (((p[s + 1] & 0x0f) as usize) << 8) | p[s + 2] as usize;
+            let end = (s + 3 + len).saturating_sub(4).min(188);
+            let mut i = s + 8;
+            while i + 4 <= end {
+                let prog = ((p[i] as u16) << 8) | p[i + 1] as u16;
+                if prog != 0 {
+                    let pmt = (((p[i + 2] & 0x1f) as u16) << 8) | p[i + 3] as u16;
+                    if self.pmt_pid != Some(pmt) {
+                        self.pmt_pid = Some(pmt);
+                        self.pmt.clear();
+                        self.pmt_need = 0;
+                    }
+                    break;
+                }
+                i += 4;
+            }
+            self.pat = Some(p.to_vec());
+            return None;
+        }
+        if Some(pid) != self.pmt_pid {
+            return None;
+        }
+        if pusi {
+            let s = payload + 1 + p[payload] as usize;
+            if s + 3 > 188 {
+                return None;
+            }
+            let len = (((p[s + 1] & 0x0f) as usize) << 8) | p[s + 2] as usize;
+            self.pmt = p.to_vec();
+            self.pmt_need = 3 + len;
+            self.pmt_have = 188 - s;
+        } else if self.pmt_need > 0 && self.pmt_have < self.pmt_need {
+            self.pmt.extend_from_slice(p);
+            self.pmt_have += 188 - payload;
+        } else {
+            return None;
+        }
+        if self.pmt_need > 0 && self.pmt_have >= self.pmt_need {
+            let mut out = self.pat.clone()?;
+            out.extend_from_slice(&self.pmt);
+            return Some(out);
+        }
+        None
+    }
 }
 
 fn tees() -> &'static Mutex<HashMap<String, Tee>> {
@@ -366,6 +472,10 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
     if let Some(t) = map.get(url) {
         let mut subs = t.subs.lock();
         if !subs.is_empty() {
+            // A late joiner gets the stream's tables first so ffmpeg can start right away.
+            if let Some(psi) = t.psi.lock().clone() {
+                let _ = tx.try_send(psi);
+            }
             subs.push(tx);
             return Ok(rx);
         }
@@ -375,12 +485,17 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
     trace("tuner connected");
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let subs = Arc::new(Mutex::new(vec![tx]));
-    map.insert(url.to_string(), Tee { subs: subs.clone() });
+    let psi_slot = Arc::new(Mutex::new(None));
+    map.insert(url.to_string(), Tee { subs: subs.clone(), psi: psi_slot.clone() });
     drop(map);
     let key = url.to_string();
     std::thread::Builder::new().name("live-tee".into()).spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
         let mut first = true;
+        let mut scanner = PsiScanner::default();
+        // Until the tables have been seen, hold the bytes back (then send tables + backlog).
+        let mut backlog: Option<Vec<u8>> = Some(Vec::new());
+        let started = Instant::now();
         loop {
             let n = match stream.read(&mut buf) {
                 Ok(0) | Err(_) => break,
@@ -390,7 +505,29 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
                 first = false;
                 trace("first stream bytes");
             }
-            let chunk: Chunk = Arc::new(buf[..n].to_vec());
+            let found = scanner.feed(&buf[..n]);
+            if let Some(psi) = &found {
+                *psi_slot.lock() = Some(Arc::new(psi.clone()));
+            }
+            let chunk: Chunk = match backlog.take() {
+                Some(mut held) => {
+                    held.extend_from_slice(&buf[..n]);
+                    match found {
+                        Some(mut psi) => {
+                            trace("stream tables found");
+                            psi.extend_from_slice(&held);
+                            Arc::new(psi)
+                        }
+                        // not a TS we understand, or tables never came: pass it through
+                        None if started.elapsed() > Duration::from_millis(1500) || held.len() > 4 << 20 => Arc::new(held),
+                        None => {
+                            backlog = Some(held);
+                            continue;
+                        }
+                    }
+                }
+                None => Arc::new(buf[..n].to_vec()),
+            };
             let mut s = subs.lock();
             s.retain(|tx| match tx.try_send(chunk.clone()) {
                 Ok(()) | Err(TrySendError::Full(_)) => true, // slow consumer: drop this chunk
@@ -436,7 +573,10 @@ pub fn feed_child_url(url: String, stdin: std::process::ChildStdin) {
 }
 
 /// ffmpeg input options for live MPEG-TS: probe just enough to find the streams.
-pub const LIVE_INPUT_ARGS: &[&str] = &["-probesize", "100000", "-analyzeduration", "200000", "-fflags", "+nobuffer+discardcorrupt", "-f", "mpegts"];
+/// The tee sends the stream tables first, so a small probe is enough; pick streams with
+/// explicit `-map`s, since ffmpeg may not know their parameters yet when it opens the input.
+/// (At SD bit rates, 2 Mbit/s, every 100 KB of probing costs 0.4 s.)
+pub const LIVE_INPUT_ARGS: &[&str] = &["-probesize", "16384", "-analyzeduration", "100000", "-fflags", "+nobuffer+discardcorrupt", "-f", "mpegts"];
 
 /// Debug timing (RUSTYAMP_AV_DEBUG): seconds since the last tune started.
 pub fn trace(what: &str) {
@@ -482,6 +622,40 @@ mod tests {
         pkt.extend_from_slice(&payload);
         pkt.extend_from_slice(&[0, 0, 0, 0]);
         assert_eq!(parse_reply(&pkt), Some(Some("http://10.0.0.5:80".to_string())));
+    }
+
+    fn ts_packet(pid: u16, pusi: bool, payload: &[u8]) -> Vec<u8> {
+        let mut p = vec![0x47, ((pid >> 8) as u8 & 0x1f) | if pusi { 0x40 } else { 0 }, pid as u8, 0x10];
+        p.extend_from_slice(payload);
+        p.resize(188, 0xff);
+        p
+    }
+
+    #[test]
+    fn psi_scanner_finds_tables_mid_stream() {
+        // PAT: program 1 -> PMT on PID 0x100
+        let pat = ts_packet(0, true, &[0, 0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe1, 0x00, 0, 0, 0, 0]);
+        // PMT: section_length 18 (one video stream)
+        let pmt = ts_packet(0x100, true, &[0, 0x02, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe1, 0x01, 0xf0, 0, 0x02, 0xe1, 0x01, 0xf0, 0, 0, 0, 0, 0]);
+        let video = ts_packet(0x101, true, &[0, 0, 1, 0xe0]);
+        let mut stream = vec![0x12, 0x34, 0x56]; // joined mid-packet
+        stream.extend(video.clone());
+        stream.extend(video.clone());
+        stream.extend(pat.clone());
+        stream.extend(video.clone());
+        stream.extend(pmt.clone());
+        stream.extend(video);
+        let mut sc = PsiScanner::default();
+        let mut found = None;
+        for chunk in stream.chunks(100) {
+            if let Some(f) = sc.feed(chunk) {
+                found = Some(f);
+            }
+        }
+        let f = found.expect("tables found");
+        assert_eq!(f.len(), 376);
+        assert_eq!(&f[..188], &pat[..]);
+        assert_eq!(&f[188..], &pmt[..]);
     }
 
     #[test]

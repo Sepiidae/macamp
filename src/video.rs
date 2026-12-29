@@ -57,8 +57,10 @@ impl VideoPlayer {
         let (w, h, fps) = (1280u32, 720u32, 30000.0 / 1001.0);
         let mut child = crate::util::tool_command(ff)
             .args(["-hide_banner", "-loglevel", "info", "-copyts"])
+            // frame threading holds several frames back before the first comes out
+            .args(["-thread_type", "slice"])
             .args(crate::tv::LIVE_INPUT_ARGS)
-            .args(["-i", "pipe:0", "-an", "-sn", "-vf"])
+            .args(["-i", "pipe:0", "-map", "0:v:0", "-vf"])
             .arg(format!(
                 "yadif=deint=interlaced,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,showinfo"
             ))
@@ -145,15 +147,13 @@ impl VideoPlayer {
                             None => idx as f64 / fps,
                         };
                         idx += 1;
-                        // Live: rather than holding the picture until the audio catches up,
-                        // jump the audio forward to the first frame (as TV apps do).
+                        // Live: broadcasters send video well ahead of its audio (up to ~2 s on
+                        // cable HD). Show the first picture the moment it's decoded and keep the
+                        // sound playing without a gap; motion starts once the audio reaches it.
                         let mut clk = clock.elapsed();
-                        if live && shown == 0 && target > clk + 0.05 {
-                            clock.skip_ahead(target - clk);
-                            clk = target; // show the first picture right away
-                        }
+                        let first_live = live && shown == 0;
                         // Wait for the audio that's actually audible to reach this frame.
-                        while target > clk + 0.005 {
+                        while !first_live && target > clk + 0.005 {
                             if stop.load(Ordering::Relaxed) {
                                 return;
                             }

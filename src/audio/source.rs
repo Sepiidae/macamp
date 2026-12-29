@@ -346,7 +346,7 @@ impl FfmpegSource {
             }
             Input::Live(u) => {
                 feed = Some(crate::tv::subscribe(u)?);
-                cmd.args(crate::tv::LIVE_INPUT_ARGS).args(["-i", "pipe:0"]);
+                cmd.args(crate::tv::LIVE_INPUT_ARGS).args(["-i", "pipe:0", "-map", "0:a:0"]);
             }
         }
         cmd.args(["-vn", "-sn"]);
