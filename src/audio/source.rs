@@ -10,6 +10,7 @@ use serde::Serialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Stdio};
+use std::sync::Arc;
 
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
@@ -333,6 +334,8 @@ impl FfmpegSource {
             *AUDIO_ORIGIN.lock() = None;
         }
         let mut feed = None;
+        let mut es_feed = None;
+        let es_pts: Arc<parking_lot::Mutex<Option<f64>>> = Arc::new(parking_lot::Mutex::new(None));
         match &self.input {
             Input::File(p) => {
                 cmd.arg("-nostdin");
@@ -345,33 +348,57 @@ impl FfmpegSource {
                 cmd.args(["-nostdin", "-reconnect", "1", "-reconnect_streamed", "1", "-i"]).arg(u);
             }
             Input::Live(u) => {
-                feed = Some(crate::tv::subscribe(u)?);
-                cmd.args(crate::tv::LIVE_INPUT_ARGS).args(["-i", "pipe:0", "-map", "0:a:0"]);
+                let rx = crate::tv::subscribe(u)?;
+                // The tee's first chunk starts with the stream tables (PAT + PMT).
+                let first = rx.recv_timeout(std::time::Duration::from_secs(10)).map_err(|_| anyhow!("no data from the tuner"))?;
+                match crate::tv::first_audio_stream(&first) {
+                    // Feed the bare audio stream: decoding starts as its first frames arrive.
+                    Some((pid, fmt)) => {
+                        // (no probing: frames arrive in real time, so every byte waited for costs ~1 ms)
+                        cmd.args(["-probesize", "32", "-analyzeduration", "1", "-fflags", "+nobuffer", "-f", fmt, "-i", "pipe:0"]);
+                        es_feed = Some((first, rx, pid));
+                    }
+                    None => {
+                        cmd.args(crate::tv::LIVE_INPUT_ARGS).args(["-i", "pipe:0", "-map", "0:a:0"]);
+                        feed = Some((first, rx));
+                    }
+                }
             }
         }
         cmd.args(["-vn", "-sn"]);
         if self.timed {
             cmd.args(["-af", "ashowinfo"]);
         }
+        if matches!(self.input, Input::Live(_)) {
+            cmd.args(["-flush_packets", "1"]); // hand each decoded frame over at once
+        }
         cmd.args(["-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar"])
             .arg(self.rate.to_string())
             .arg("-")
-            .stdin(if feed.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(if feed.is_some() || es_feed.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(if self.timed { Stdio::piped() } else { Stdio::null() });
         let mut child = cmd.spawn()?;
         if let Some(err) = child.stderr.take() {
             let mut first = true;
+            let es = es_feed.is_some();
+            let es_pts = es_pts.clone();
             scan_pts(err, "ashowinfo", move |t| {
                 if first {
                     first = false;
                     crate::tv::trace("audio decoder started");
-                    *AUDIO_ORIGIN.lock() = Some(t);
+                    // A bare elementary stream starts at 0: put it back on the broadcast clock.
+                    let origin = if es { es_pts.lock().map(|p| p + t).unwrap_or(t) } else { t };
+                    *AUDIO_ORIGIN.lock() = Some(origin);
                 }
             });
         }
-        if let (Some(rx), Some(stdin)) = (feed, child.stdin.take()) {
-            crate::tv::feed_child(rx, stdin);
+        if let Some(stdin) = child.stdin.take() {
+            if let Some((first, rx, pid)) = es_feed {
+                crate::tv::feed_child_es(first, rx, pid, es_pts, stdin);
+            } else if let Some((first, rx)) = feed {
+                crate::tv::feed_child_after(first, rx, stdin);
+            }
         }
         self.stdout = child.stdout.take();
         self.child = Some(child);
