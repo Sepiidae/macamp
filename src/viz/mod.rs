@@ -1,6 +1,7 @@
 //! Audio analysis shared by every visualizer: FFT spectrum, waveforms, bass/mid/treble
 //! energy (relative to their running averages, MilkDrop-style) and beat detection.
 
+pub mod calm;
 pub mod stage;
 
 use rustfft::num_complex::Complex;

@@ -185,6 +185,8 @@ pub struct App {
     small_screen_init: bool,
     /// The saved text size has been applied (desktop zoom).
     zoom_init: bool,
+    /// Reduce-motion smoothing of visualizer frames.
+    flash: crate::viz::calm::FlashLimiter,
     /// The left column is in a scroll area (the playlist then gets a fixed height).
     left_scroll: bool,
     /// Width of the tab row's right-hand toolbar last frame (to decide the tab row layout).
@@ -274,6 +276,7 @@ impl App {
             show_eq: true,
             small_screen_init: false,
             zoom_init: false,
+            flash: Default::default(),
             left_scroll: false,
             toolbar_w: 300.0,
             show_pl: true,
@@ -551,7 +554,7 @@ impl App {
                     self.remaining = !self.remaining;
                 }
                 let vr = Rect::from_min_size(lr.left_top() + vec2(6.0, 40.0), vec2(lr.width() - 12.0, 33.0));
-                self.draw_mini_vis(&p, vr, core.viz.mini_mode, dt);
+                self.draw_mini_vis(&p, vr, core.viz.mini_mode(), dt);
                 if ui.interact(vr, ui.id().with("minivis"), Sense::click()).on_hover_text("Click to change display").clicked() {
                     core.viz.mini_mode = (core.viz.mini_mode + 1) % 3;
                 }
@@ -1021,6 +1024,7 @@ impl App {
                     }
                     ui.separator();
                     self.text_size_menu(ui, core);
+                    self.motion_menu(ui, core);
                     ui.separator();
                     ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
                 });
@@ -1067,6 +1071,21 @@ impl App {
     }
 
     fn stage_view(&mut self, ui: &mut Ui, rect: Rect, core: &mut Core, dt: f32) {
+        if core.viz.visuals_off {
+            // A still screen: no motion at all.
+            let resp = ui.allocate_rect(rect, Sense::click());
+            let p = ui.painter_at(rect);
+            p.rect_filled(rect, 0.0, Color32::from_rgb(0x10, 0x12, 0x16));
+            if let Some(e) = core.current.and_then(|c| core.playlist.get(c)) {
+                p.text(rect.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, e.display(), FontId::proportional(24.0), Color32::from_gray(220));
+            }
+            p.text(rect.center() + vec2(0.0, 24.0), Align2::CENTER_CENTER, "Visuals are off (☰ menu)", FontId::proportional(14.0), Color32::from_gray(150));
+            if resp.double_clicked() {
+                let full = !self.stage_full;
+                self.set_stage_full(ui.ctx(), full);
+            }
+            return;
+        }
         // Match the render buffer's aspect to the panel so nothing gets cropped.
         let aspect = (rect.width() / rect.height().max(1.0)).clamp(0.5, 3.5);
         let want_h = ((480.0 / aspect) as usize).clamp(140, 960) / 2 * 2;
@@ -1074,8 +1093,16 @@ impl App {
             self.stage = Stage::new(480, want_h);
         }
         let size = [self.stage.w, self.stage.h];
-        let rgba = self.stage.render(core.viz.stage_preset, &self.analyzer.a, dt);
-        let img = ColorImage::from_rgba_unmultiplied(size, rgba);
+        let img = if core.viz.calm() {
+            // Reduce motion: slower, no beat pulses, and frames smoothed so nothing flashes.
+            let a = crate::viz::calm::soften(&self.analyzer.a);
+            let mut rgba = self.stage.render(core.viz.stage_preset, &a, dt * 0.35).to_vec();
+            self.flash.process(&mut rgba, dt);
+            ColorImage::from_rgba_unmultiplied(size, &rgba)
+        } else {
+            self.flash.reset();
+            ColorImage::from_rgba_unmultiplied(size, self.stage.render(core.viz.stage_preset, &self.analyzer.a, dt))
+        };
         match &mut self.stage_tex {
             Some(t) => t.set(img, TextureOptions::LINEAR),
             None => self.stage_tex = Some(ui.ctx().load_texture("stage", img, TextureOptions::LINEAR)),
@@ -1235,6 +1262,23 @@ impl App {
         });
     }
 
+    /// Reduce motion / visuals off checkboxes in the ☰ menu.
+    fn motion_menu(&mut self, ui: &mut Ui, core: &mut Core) {
+        let mut calm = core.viz.calm();
+        let hint = if core.viz.reduce_motion.is_none() { "Following your system's reduce-motion setting" } else { "Slower visuals with no flashing or beat pulses; presets don't auto-cycle" };
+        if ui.checkbox(&mut calm, "Reduce motion and flashing").on_hover_text(hint).changed() {
+            core.viz.reduce_motion = Some(calm);
+            core.save_settings();
+        }
+        if core.viz.reduce_motion.is_some() && ui.small_button("Use system setting").clicked() {
+            core.viz.reduce_motion = None;
+            core.save_settings();
+        }
+        if ui.checkbox(&mut core.viz.visuals_off, "Visuals off").on_hover_text("Show a still screen instead of the visualizer").changed() {
+            core.save_settings();
+        }
+    }
+
     /// CC button (and a track picker when the video has several caption tracks).
     fn caption_controls(&mut self, ui: &mut Ui, core: &mut Core) {
         let tracks: Option<Vec<String>> = core.captions.as_ref().map(|c| c.tracks.iter().map(|t| t.label.clone()).collect());
@@ -1312,7 +1356,7 @@ impl eframe::App for App {
                 self.toast(msg);
             }
         }
-        if core.viz.auto_cycle && playing && self.last_cycle.elapsed().as_secs_f32() > core.viz.cycle_secs {
+        if core.viz.auto_cycle && !core.viz.calm() && playing && self.last_cycle.elapsed().as_secs_f32() > core.viz.cycle_secs {
             let next = core.viz.stage_preset + 1;
             core.set_preset(next);
         }

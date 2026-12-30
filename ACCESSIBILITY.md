@@ -29,6 +29,13 @@ what doesn't yet, and how to tell us about barriers.
   CEA-608 captions; video files show text subtitle tracks and `.srt`/`.vtt` files saved next to
   them. Captions are white text on a dark box, sized to the picture, and the on/off choice is
   remembered. Assistants can switch them with the MCP `player_mode` tool (`captions`).
+- **Reduced motion and flashing:** ☰ → **Reduce motion and flashing** slows the visualizations,
+  removes beat pulses, smooths brightness so nothing flashes more than a gentle fade (a 3 Hz
+  flash drops to under a fifth of its contrast), and stops presets auto-cycling. It's on
+  automatically when your system asks for reduced motion (macOS "Reduce motion", Windows
+  "Animation effects" off, GNOME animations off, Android "Remove animations"); **Use system
+  setting** goes back to following it. ☰ → **Visuals off** replaces the visualizations with a
+  still screen.
 - **Android:** the layout adapts to small screens and system bars, and one tap opens or plays an
   item.
 
@@ -40,8 +47,6 @@ what doesn't yet, and how to tell us about barriers.
 - **Keyboard focus:** moving focus between panels and list rows with the keyboard is limited.
 - **Classic skins** use small pixel fonts and fixed colours that may have low contrast. Use the
   native look if they are hard to read.
-- **Motion and flashing:** visualizations can contain fast motion and flashing colours. If that's
-  a problem for you, stay off the VIZ tab and don't use fullscreen visuals.
 - **Captions:** CEA-708-only captions, picture-based subtitles (Blu-ray PGS, DVD) and caption
   styling options (size, colour, position) aren't supported yet. Subtitle tracks inside files on
   network media servers aren't read, because that would mean downloading the whole file.

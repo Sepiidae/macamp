@@ -200,3 +200,21 @@ fn media_permission_then_scan() -> anyhow::Result<()> {
     let _ = crate::control::call("library_changed", serde_json::json!({}));
     Ok(())
 }
+
+/// Android's "Remove animations" accessibility setting (animator duration scale 0).
+pub fn animations_off() -> bool {
+    with_activity(|env, act| {
+        let resolver = env.call_method(act, "getContentResolver", "()Landroid/content/ContentResolver;", &[])?.l()?;
+        let key = env.new_string("animator_duration_scale")?;
+        let scale = env
+            .call_static_method(
+                "android/provider/Settings$Global",
+                "getFloat",
+                "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
+                &[(&resolver).into(), (&key).into(), 1.0f32.into()],
+            )?
+            .f()?;
+        Ok(scale == 0.0)
+    })
+    .unwrap_or(false)
+}
