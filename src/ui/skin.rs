@@ -1,5 +1,6 @@
 //! Hand-painted retro widgets: beveled buttons, LCD panels, 7-segment digits, grooved sliders.
 
+use super::a11y;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2,
@@ -81,6 +82,14 @@ fn tri(p: &Painter, pts: [Pos2; 3], c: Color32) {
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2) -> Response {
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    a11y::button(&resp, match icon {
+        Icon::Play => "Play",
+        Icon::Pause => "Pause",
+        Icon::Stop => "Stop",
+        Icon::Prev => "Previous track",
+        Icon::Next => "Next track",
+        Icon::Eject => "Open files",
+    });
     let p = ui.painter();
     let pressed = resp.is_pointer_button_down_on();
     let face = if resp.hovered() { Color32::from_rgb(0x34, 0x37, 0x45) } else { Color32::from_rgb(0x2c, 0x2f, 0x3b) };
@@ -118,6 +127,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2) -> Response {
 /// Small beveled text button with an LED that lights when `active`.
 pub fn led_button(ui: &mut Ui, label: &str, active: bool, width: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
+    a11y::toggle(&resp, a11y::spoken(label), active);
     let p = ui.painter();
     let pressed = resp.is_pointer_button_down_on();
     let face = if resp.hovered() { Color32::from_rgb(0x34, 0x37, 0x45) } else { Color32::from_rgb(0x2a, 0x2d, 0x38) };
@@ -137,6 +147,7 @@ pub fn led_button(ui: &mut Ui, label: &str, active: bool, width: f32) -> Respons
 /// Plain beveled text button.
 pub fn text_button(ui: &mut Ui, label: &str, width: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
+    a11y::button(&resp, a11y::spoken(label));
     let p = ui.painter();
     let pressed = resp.is_pointer_button_down_on();
     let face = if resp.hovered() { Color32::from_rgb(0x34, 0x37, 0x45) } else { Color32::from_rgb(0x2a, 0x2d, 0x38) };
@@ -150,6 +161,7 @@ pub fn tab_button(ui: &mut Ui, label: &str, active: bool) -> Response {
     let font = FontId::monospace(11.0);
     let w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), TEXT).size().x + 22.0;
     let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    a11y::choice(&resp, a11y::spoken(label), active);
     let p = ui.painter();
     let face = if active { Color32::from_rgb(0x30, 0x33, 0x42) } else if resp.hovered() { Color32::from_rgb(0x24, 0x26, 0x31) } else { BG };
     p.rect_filled(r, CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, face);
@@ -237,7 +249,20 @@ pub fn h_slider(ui: &mut Ui, value: &mut f32, min: f32, max: f32, size: Vec2, ki
                 resp.mark_changed();
             }
         }
+        // Keyboard: ← / → when focused (5% steps; 2% for seeking).
+        let step = (max - min) * if kind == SliderKind::Seek { 0.02 } else { 0.05 };
+        if let Some(v) = arrow_step(ui, &resp, *value, min, max, step, false) {
+            *value = v;
+            resp.mark_changed();
+        }
     }
+    let (name, text) = match kind {
+        SliderKind::Volume => ("Volume", format!("{:.0}%", *value * 100.0)),
+        SliderKind::Balance if value.abs() < 0.01 => ("Balance", "centre".to_string()),
+        SliderKind::Balance => ("Balance", format!("{:.0}% {}", value.abs() * 100.0, if *value < 0.0 { "left" } else { "right" })),
+        SliderKind::Seek => ("Position", format!("{:.0}%", *value * 100.0)),
+    };
+    a11y::slider(&resp, name, *value as f64, &text);
     let p = ui.painter();
     let t = ((*value - min) / (max - min)).clamp(0.0, 1.0);
     let groove = Rect::from_center_size(r.center(), vec2(r.width(), (size.y * 0.42).max(4.0)));
@@ -278,6 +303,11 @@ pub fn v_slider(ui: &mut Ui, value: &mut f32, min: f32, max: f32, size: Vec2) ->
             resp.mark_changed();
         }
     }
+    // Keyboard: ↑ / ↓ when focused, 0.5 dB steps on the ±12 dB EQ.
+    if let Some(v) = arrow_step(ui, &resp, *value, min, max, (max - min) / 48.0, true) {
+        *value = v;
+        resp.mark_changed();
+    }
     let p = ui.painter();
     let t = ((*value - min) / (max - min)).clamp(0.0, 1.0);
     let groove = Rect::from_center_size(r.center(), vec2(5.0, r.height()));
@@ -292,6 +322,32 @@ pub fn v_slider(ui: &mut Ui, value: &mut f32, min: f32, max: f32, size: Vec2) ->
     bevel(p, thumb, false, face);
     p.line_segment([thumb.left_center() + vec2(3.0, 0.0), thumb.right_center() - vec2(3.0, 0.0)], Stroke::new(1.0f32, PANEL_LO));
     resp
+}
+
+/// Arrow-key adjustment for a focused slider: ←/→ (or ↑/↓ when `vertical`) by `step`, Home/End
+/// to the ends. Keeps those arrows from moving focus elsewhere while the slider has it.
+pub(crate) fn arrow_step(ui: &Ui, resp: &Response, value: f32, min: f32, max: f32, step: f32, vertical: bool) -> Option<f32> {
+    if !ui.memory(|m| m.has_focus(resp.id)) {
+        return None;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: !vertical, vertical_arrows: vertical, tab: false, escape: false })
+    });
+    use egui::{Key, Modifiers as M};
+    let (dec, inc) = if vertical { (Key::ArrowDown, Key::ArrowUp) } else { (Key::ArrowLeft, Key::ArrowRight) };
+    let (d, i, home, end) = ui.input_mut(|inp| {
+        (inp.count_and_consume_key(M::NONE, dec), inp.count_and_consume_key(M::NONE, inc), inp.consume_key(M::NONE, Key::Home), inp.consume_key(M::NONE, Key::End))
+    });
+    let v = if home {
+        min
+    } else if end {
+        max
+    } else if d + i > 0 {
+        (value + (i as f32 - d as f32) * step).clamp(min, max)
+    } else {
+        return None;
+    };
+    (v != value).then_some(v)
 }
 
 pub fn setup_style(ctx: &egui::Context) {

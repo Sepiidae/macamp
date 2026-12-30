@@ -1,6 +1,7 @@
 //! The desktop GUI: player, equalizer and playlist on the left; visualizer / video /
 //! library on the right.
 
+mod a11y;
 mod classic;
 mod library_view;
 mod net_view;
@@ -195,8 +196,8 @@ pub(crate) fn list_keys(ui: &Ui, id: egui::Id, n: usize, cursor: Option<usize>, 
 /// A `show_rows` list as a single Tab stop. Call before drawing the rows (whose own Sense must
 /// not be focusable); `rect` is where the list will be. Returns the keys and, when the cursor
 /// moved off screen, the scroll offset that brings it back into view.
-pub(crate) fn list_nav(ui: &mut Ui, id: egui::Id, rect: Rect, n: usize, cursor: Option<usize>, row_h: f32) -> (ListNav, Option<f32>) {
-    ui.interact(rect, id, Sense::FOCUSABLE);
+pub(crate) fn list_nav(ui: &mut Ui, id: egui::Id, rect: Rect, n: usize, cursor: Option<usize>, row_h: f32) -> (ListNav, Option<f32>, egui::Response) {
+    let resp = ui.interact(rect, id, Sense::FOCUSABLE);
     let (off, view_h) = ui.data(|d| d.get_temp::<(f32, f32)>(id)).unwrap_or((0.0, rect.height()));
     let nav = list_keys(ui, id, n, cursor, (view_h / row_h).floor() as usize);
     let scroll = nav.moved_to.and_then(|i| {
@@ -209,7 +210,7 @@ pub(crate) fn list_nav(ui: &mut Ui, id: egui::Id, rect: Rect, n: usize, cursor: 
             None
         }
     });
-    (nav, scroll)
+    (nav, scroll, resp)
 }
 
 /// Remember where a `list_nav` list is scrolled, for the next frame's keyboard moves.
@@ -689,12 +690,20 @@ impl App {
                 } else {
                     seven_seg(&p, time_rect.left_top(), &time, 15.0, 26.0, if blink_off { LCD_DIM } else { LCD_ON }, LCD_DIM);
                 }
-                if ui.interact(time_rect, ui.id().with("time"), Sense::click()).clicked() {
+                let tr = ui.interact(time_rect, ui.id().with("time"), Sense::click());
+                a11y::button(&tr, &if core.state == PlayState::Stopped {
+                    "Time, stopped".to_string()
+                } else {
+                    format!("{} {} of {}; press to show {}", if self.remaining { "Remaining" } else { "Elapsed" }, fmt_time(shown), fmt_time(dur), if self.remaining { "elapsed" } else { "remaining" })
+                });
+                if tr.clicked() {
                     self.remaining = !self.remaining;
                 }
                 let vr = Rect::from_min_size(lr.left_top() + vec2(6.0, 40.0), vec2(lr.width() - 12.0, 33.0));
                 self.draw_mini_vis(&p, vr, core.viz.mini_mode(), dt);
-                if ui.interact(vr, ui.id().with("minivis"), Sense::click()).on_hover_text("Click to change display").clicked() {
+                let mv = ui.interact(vr, ui.id().with("minivis"), Sense::click());
+                a11y::button(&mv, match core.viz.mini_mode() { 0 => "Spectrum display; press to change", 1 => "Oscilloscope display; press to change", _ => "Display off; press to change" });
+                if mv.on_hover_text("Click to change display").clicked() {
                     core.viz.mini_mode = (core.viz.mini_mode + 1) % 3;
                 }
 
@@ -785,10 +794,12 @@ impl App {
                 if r.dragged() || r.is_pointer_button_down_on() {
                     self.seek_drag = Some(frac);
                 }
-                if r.drag_stopped() || r.clicked() {
+                let keyed = r.changed() && !r.dragged() && !r.is_pointer_button_down_on() && !r.drag_stopped();
+                if r.drag_stopped() || r.clicked() || keyed {
                     core.seek(frac as f64 * dur);
                     self.seek_drag = None;
                 }
+                a11y::slider(&r, "Position", frac as f64 * dur, &format!("{} of {}", fmt_time(frac as f64 * dur), fmt_time(dur)));
                 r.on_hover_text(format!("Seek to {}", fmt_time(frac as f64 * dur)));
             } else {
                 self.seek_drag = None;
@@ -919,7 +930,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let h = 78.0;
                 ui.vertical(|ui| {
-                    if v_slider(ui, &mut eq.preamp, -12.0, 12.0, vec2(26.0, h)).on_hover_text(format!("Preamp {:+.1} dB", eq.preamp)).changed() {
+                    let r = v_slider(ui, &mut eq.preamp, -12.0, 12.0, vec2(26.0, h));
+                    a11y::slider(&r, "Preamp", eq.preamp as f64, &format!("{:+.1} dB", eq.preamp));
+                    if r.on_hover_text(format!("Preamp {:+.1} dB", eq.preamp)).changed() {
                         changed = true;
                     }
                     ui.label(egui::RichText::new("PRE").size(9.0).color(TEXT_DIM));
@@ -933,7 +946,9 @@ impl App {
                 });
                 for i in 0..10 {
                     ui.vertical(|ui| {
-                        if v_slider(ui, &mut eq.gains[i], -12.0, 12.0, vec2(26.0, h))
+                        let r = v_slider(ui, &mut eq.gains[i], -12.0, 12.0, vec2(26.0, h));
+                        a11y::slider(&r, &format!("{} Hz", EQ_LABELS[i]), eq.gains[i] as f64, &format!("{:+.1} dB", eq.gains[i]));
+                        if r
                             .on_hover_text(format!("{} Hz: {:+.1} dB (double-click to reset)", EQ_LABELS[i], eq.gains[i]))
                             .changed()
                         {
@@ -971,7 +986,24 @@ impl App {
             }
             let n = core.playlist.len();
             let list_id = ui.id().with("playlist_keys");
-            let (nav, scroll) = list_nav(ui, list_id, lr, n, self.pl_anchor.filter(|a| self.pl_sel.contains(a)), ROW_H);
+            let cursor = self.pl_anchor.filter(|a| self.pl_sel.contains(a));
+            let (nav, scroll, lresp) = list_nav(ui, list_id, lr, n, cursor, ROW_H);
+            let describe = |i: usize, core: &Core| {
+                let e = &core.playlist[i];
+                let mut s = format!("Track {} of {}, {}", i + 1, core.playlist.len(), e.display());
+                if let Some(d) = e.duration {
+                    s += &format!(", {}", fmt_time(d));
+                }
+                if e.is_video {
+                    s += ", video";
+                }
+                if Some(i) == core.current {
+                    s += match core.state { PlayState::Playing => ", playing", PlayState::Paused => ", paused", PlayState::Stopped => ", current" };
+                }
+                s
+            };
+            let current = nav.moved_to.or(cursor).filter(|&i| i < n).map(|i| describe(i, core));
+            a11y::list(&lresp, &format!("Playlist, {n} items"), current.as_deref());
             if let Some(i) = nav.moved_to {
                 self.pl_sel = [i].into_iter().collect();
                 self.pl_anchor = Some(i);
@@ -993,8 +1025,9 @@ impl App {
                     if menu_row == Some(i) {
                         open_row_menu(&resp);
                     }
-                    let p = ui.painter();
                     let selected = self.pl_sel.contains(&i);
+                    a11y::row(&resp, &describe(i, core), selected);
+                    let p = ui.painter();
                     if selected {
                         p.rect_filled(r, 0.0, SELECT);
                     } else if resp.hovered() {
@@ -1235,6 +1268,7 @@ impl App {
         if core.viz.visuals_off {
             // A still screen: no motion at all.
             let resp = ui.allocate_rect(rect, Sense::click());
+            a11y::image(&resp, "Visualizer, off");
             let p = ui.painter_at(rect);
             p.rect_filled(rect, 0.0, Color32::from_rgb(0x10, 0x12, 0x16));
             if let Some(e) = core.current.and_then(|c| core.playlist.get(c)) {
@@ -1269,6 +1303,7 @@ impl App {
             None => self.stage_tex = Some(ui.ctx().load_texture("stage", img, TextureOptions::LINEAR)),
         }
         let resp = ui.allocate_rect(rect, Sense::click());
+        a11y::image(&resp, &format!("Visualizer: {}; press for the next preset", PRESETS[core.viz.stage_preset % PRESETS.len()]));
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::BLACK);
         if let Some(t) = &self.stage_tex {
@@ -1321,6 +1356,11 @@ impl App {
 
     fn video_view(&mut self, ui: &mut Ui, rect: Rect, core: &mut Core) {
         let resp = ui.allocate_rect(rect, Sense::click());
+        a11y::image(&resp, &match (&core.video, core.current.and_then(|c| core.playlist.get(c))) {
+            (Some(_), Some(e)) => format!("Video: {}", e.display()),
+            (Some(_), None) => "Video".to_string(),
+            (None, _) => "Video, nothing playing".to_string(),
+        });
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::BLACK);
         let Some(v) = &core.video else {

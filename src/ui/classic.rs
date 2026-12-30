@@ -1,7 +1,7 @@
 //! Classic skin mode: the main, equalizer and playlist windows drawn pixel-for-pixel from a
 //! `.wsz` skin's sprite sheets, scaled up with nearest-neighbour filtering.
 
-use super::{Action, App};
+use super::{a11y, Action, App};
 use crate::audio::dsp::eq_presets;
 use crate::core::{Core, PlayState, Repeat};
 use crate::skin::layout::{self, eq as leq, main as lm, pl as lpl, R};
@@ -162,7 +162,35 @@ fn state4(on: bool, pressed: bool) -> usize {
 
 impl App {
     fn hit(ui: &mut Ui, v: View, r: R, id: &str) -> Response {
-        ui.interact(v.rect(r), ui.id().with("classic").with(id), Sense::click_and_drag())
+        // Window backgrounds take clicks and drags (menus, moving) but aren't Tab stops.
+        let bg = matches!(id, "main" | "eqwin" | "plwin");
+        let sense = if bg { Sense::CLICK | Sense::DRAG } else { Sense::click_and_drag() };
+        let resp = ui.interact(v.rect(r), ui.id().with("classic").with(id), sense);
+        // The same names as the native look; toggles and sliders add their state where drawn.
+        let name = match id {
+            "opt" => "Options menu",
+            "min" => "Minimize",
+            "shade" => "Native look",
+            "close" => "Quit",
+            "prev" => "Previous track",
+            "play" => "Play",
+            "pause" => "Pause",
+            "stop" => "Stop",
+            "next" => "Next track",
+            "eject" => "Open files",
+            "eqclose" => "Hide equalizer",
+            "eqpresets" => "Equalizer presets",
+            "plclose" => "Hide playlist",
+            "pladd" => "Add files or a folder",
+            "plrem" => "Remove",
+            "plsel" => "Select",
+            "plmisc" => "Sort and save",
+            _ => "",
+        };
+        if !name.is_empty() {
+            a11y::button(&resp, name);
+        }
+        resp
     }
 
     /// Pick the largest of 2x / 1.5x / 1x at which the visible windows fit.
@@ -285,13 +313,21 @@ impl App {
                 sk.sprite(&p, v, "numbers", R(20, 6, 5, 1), lm::AT_MINUS.0, lm::AT_MINUS.1);
             }
         }
-        if Self::hit(ui, v, lm::AT_TIME, "time").on_hover_text("Elapsed / remaining").clicked() {
+        let tr = Self::hit(ui, v, lm::AT_TIME, "time");
+        a11y::button(&tr, &if active {
+            format!("{} {} of {}; press to show {}", if self.remaining { "Remaining" } else { "Elapsed" }, fmt_time(if self.remaining { (dur - pos).max(0.0) } else { pos }), fmt_time(dur), if self.remaining { "elapsed" } else { "remaining" })
+        } else {
+            "Time, stopped".to_string()
+        });
+        if tr.on_hover_text("Elapsed / remaining").clicked() {
             self.remaining = !self.remaining;
         }
 
         // visualizer
         self.classic_vis(&p, sk, v, core.viz.mini_mode(), dt);
-        if Self::hit(ui, v, lm::AT_VIS, "vis").on_hover_text("Click to change display").clicked() {
+        let visr = Self::hit(ui, v, lm::AT_VIS, "vis");
+        a11y::button(&visr, match core.viz.mini_mode() { 0 => "Spectrum display; press to change", 1 => "Oscilloscope display; press to change", _ => "Display off; press to change" });
+        if visr.on_hover_text("Click to change display").clicked() {
             core.viz.mini_mode = (core.viz.mini_mode + 1) % 3;
         }
 
@@ -362,6 +398,11 @@ impl App {
                 core.engine.set_volume(vol);
             }
         }
+        if let Some(k) = super::skin::arrow_step(ui, &vr, vol, 0.0, 1.0, 0.05, false) {
+            vol = k;
+            core.engine.set_volume(vol);
+        }
+        a11y::slider(&vr, "Volume", vol as f64, &format!("{:.0}%", vol * 100.0));
         let vf = (vol * 27.0).round() as i32;
         sk.sprite(&p, v, "volume", R(0, vf * 15, lm::VOL_FRAME.0, lm::VOL_FRAME.1), lm::AT_VOL.0, lm::AT_VOL.1);
         let vx = lm::AT_VOL.0 + (vol * (lm::AT_VOL.2 - 14) as f32).round() as i32;
@@ -384,6 +425,11 @@ impl App {
                 core.engine.set_balance(bal);
             }
         }
+        if let Some(k) = super::skin::arrow_step(ui, &br, bal, -1.0, 1.0, 0.1, false) {
+            bal = if k.abs() < 0.01 { 0.0 } else { k };
+            core.engine.set_balance(bal);
+        }
+        a11y::slider(&br, "Balance", bal as f64, &if bal.abs() < 0.01 { "centre".to_string() } else { format!("{:.0}% {}", bal.abs() * 100.0, if bal < 0.0 { "left" } else { "right" }) });
         let bf = (bal.abs() * 27.0).round() as i32;
         sk.sprite(&p, v, "balance", R(lm::BAL_FRAME_X, bf * 15, lm::BAL_FRAME_W, 13), lm::AT_BAL.0, lm::AT_BAL.1);
         let bx = lm::AT_BAL.0 + ((bal + 1.0) / 2.0 * (lm::AT_BAL.2 - 14) as f32).round() as i32;
@@ -392,11 +438,13 @@ impl App {
 
         // EQ / PL toggles
         let eqb = Self::hit(ui, v, lm::EQ_BTN[0].at(lm::AT_EQ.0, lm::AT_EQ.1), "eqbtn").on_hover_text("Equalizer");
+        a11y::toggle(&eqb, "Equalizer", self.show_eq);
         sk.sprite(&p, v, "shufrep", lm::EQ_BTN[state4(self.show_eq, eqb.is_pointer_button_down_on())], lm::AT_EQ.0, lm::AT_EQ.1);
         if eqb.clicked() {
             self.show_eq = !self.show_eq;
         }
         let plb = Self::hit(ui, v, lm::PL_BTN[0].at(lm::AT_PL.0, lm::AT_PL.1), "plbtn").on_hover_text("Playlist");
+        a11y::toggle(&plb, "Playlist", self.show_pl);
         sk.sprite(&p, v, "shufrep", lm::PL_BTN[state4(self.show_pl, plb.is_pointer_button_down_on())], lm::AT_PL.0, lm::AT_PL.1);
         if plb.clicked() {
             self.show_pl = !self.show_pl;
@@ -407,6 +455,7 @@ impl App {
         sk.sprite(&p, v, "posbar", lm::POS_BG, lm::AT_POS.0, lm::AT_POS.1);
         let pr = Self::hit(ui, v, R(lm::AT_POS.0, lm::AT_POS.1, 248, 10), "pos");
         let travel = (248 - 29) as f32;
+        a11y::slider(&pr, "Position", pos, &if dur > 0.0 { format!("{} of {}", fmt_time(pos), fmt_time(dur)) } else { "not seekable".to_string() });
         if can_seek {
             if pr.is_pointer_button_down_on() || pr.dragged() {
                 if let Some(pp) = pr.interact_pointer_pos() {
@@ -447,6 +496,7 @@ impl App {
 
         // shuffle / repeat
         let sh = Self::hit(ui, v, lm::SHUFFLE[0].at(lm::AT_SHUFFLE.0, lm::AT_SHUFFLE.1), "shuf").on_hover_text("Shuffle");
+        a11y::toggle(&sh, "Shuffle", core.shuffle);
         sk.sprite(&p, v, "shufrep", lm::SHUFFLE[state4(core.shuffle, sh.is_pointer_button_down_on())], lm::AT_SHUFFLE.0, lm::AT_SHUFFLE.1);
         if sh.clicked() {
             core.shuffle = !core.shuffle;
@@ -456,6 +506,7 @@ impl App {
             Repeat::All => "Repeat: all",
             Repeat::One => "Repeat: one track",
         });
+        a11y::toggle(&rp, match core.repeat { Repeat::Off => "Repeat", Repeat::All => "Repeat all", Repeat::One => "Repeat one track" }, core.repeat != Repeat::Off);
         sk.sprite(&p, v, "shufrep", lm::REPEAT[state4(core.repeat != Repeat::Off, rp.is_pointer_button_down_on())], lm::AT_REPEAT.0, lm::AT_REPEAT.1);
         if core.repeat == Repeat::One {
             sk.text(&p, v, (lm::AT_REPEAT.0 + 22) as f32, lm::AT_REPEAT.1 + 1, "1", R(lm::AT_REPEAT.0 + 22, lm::AT_REPEAT.1 + 1, 5, 6));
@@ -543,6 +594,7 @@ impl App {
         }
 
         let on = Self::hit(ui, v, leq::ON[0].at(leq::AT_ON.0, leq::AT_ON.1), "eqon").on_hover_text("Equalizer on/off");
+        a11y::toggle(&on, "Equalizer on", eq.enabled);
         let k = match (eq.enabled, on.is_pointer_button_down_on()) {
             (false, false) => 0,
             (true, false) => 1,
@@ -597,6 +649,12 @@ impl App {
                     }
                 }
             }
+            if let Some(k) = super::skin::arrow_step(ui, &r, *val, -12.0, 12.0, 0.5, true) {
+                *val = k;
+                changed = true;
+            }
+            let name = if i == 0 { "Preamp".to_string() } else { format!("{} Hz", crate::audio::dsp::EQ_LABELS[i - 1]) };
+            a11y::slider(&r, &name, *val as f64, &format!("{:+.1} dB", *val));
             let f = (*val + 12.0) / 24.0;
             sk.sprite(&p, v, "eqmain", leq::slider_frame((f * 27.0).round() as i32), sx, sy);
             let ty = sy + ((1.0 - f) * travel).round() as i32;
@@ -699,6 +757,11 @@ impl App {
             ui.memory_mut(|m| m.request_focus(lresp.id));
         }
         let nav = super::list_keys(ui, lresp.id, n, self.pl_anchor.filter(|a| self.pl_sel.contains(a)), visible);
+        {
+            let cur = nav.moved_to.or(self.pl_anchor.filter(|a| self.pl_sel.contains(a))).and_then(|i| core.playlist.get(i).map(|e| (i, e)));
+            let text = cur.map(|(i, e)| format!("Track {} of {n}, {}{}", i + 1, e.display(), if Some(i) == core.current { ", current" } else { "" }));
+            a11y::list(&lresp, &format!("Playlist, {n} items"), text.as_deref());
+        }
         if let Some(i) = nav.moved_to {
             self.pl_sel = [i].into_iter().collect();
             self.pl_anchor = Some(i);

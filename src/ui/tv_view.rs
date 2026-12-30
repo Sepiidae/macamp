@@ -129,6 +129,10 @@ impl App {
                     let (r, resp) = ui.allocate_exact_size(vec2(168.0, 58.0), Sense::click());
                     let p = ui.painter();
                     let live = playing_url.as_deref() == Some(c.url.as_str());
+                    super::a11y::button(
+                        &resp,
+                        &format!("Channel {} {}{}{}{}", c.number, c.name, if c.hd { ", HD" } else { "" }, if c.favorite { ", favorite" } else { "" }, if live { ", playing" } else { "" }),
+                    );
                     let face = if live { Color32::from_rgb(0x1d, 0x3a, 0x2a) } else if resp.hovered() { Color32::from_rgb(0x30, 0x33, 0x42) } else { PANEL };
                     bevel(p, r, resp.is_pointer_button_down_on(), face);
                     p.text(r.left_top() + vec2(8.0, 6.0), Align2::LEFT_TOP, &c.number, FontId::monospace(18.0), if live { LCD_ON } else { ACCENT });
