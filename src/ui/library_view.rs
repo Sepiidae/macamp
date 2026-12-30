@@ -303,10 +303,30 @@ impl App {
             let mut reveal: Option<PathBuf> = None;
             let mut forget: Option<i64> = None;
             let avail_h = ui.available_height() - 26.0;
-            egui::ScrollArea::vertical().id_salt("lib_tracks").max_height(avail_h).auto_shrink([false, false]).show_rows(ui, 18.0, n, |ui, range| {
+            let list_id = ui.id().with("lib_tracks_keys");
+            let list_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), avail_h));
+            let cursor = self.libv.sel_track.and_then(|id| self.libv.tracks.iter().position(|t| t.id == id));
+            let (nav, scroll) = super::list_nav(ui, list_id, list_rect, n, cursor, 18.0);
+            if let Some(i) = nav.moved_to {
+                self.libv.sel_track = Some(self.libv.tracks[i].id);
+            }
+            if nav.activate {
+                action = cursor.map(|i| (i, "play_from"));
+            }
+            let mut row_clicked = false;
+            let menu_row = cursor.filter(|_| nav.menu);
+            let mut sa = egui::ScrollArea::vertical().id_salt("lib_tracks").max_height(avail_h).auto_shrink([false, false]);
+            if let Some(o) = scroll {
+                sa = sa.vertical_scroll_offset(o);
+            }
+            let out = sa.show_rows(ui, 18.0, n, |ui, range| {
                 for i in range {
                     let t = &self.libv.tracks[i];
-                    let (r, resp) = ui.allocate_exact_size(vec2(full_w, 18.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(full_w, 18.0), Sense::CLICK);
+                    row_clicked |= resp.clicked() || resp.secondary_clicked();
+                    if menu_row == Some(i) {
+                        super::open_row_menu(&resp);
+                    }
                     let p = ui.painter();
                     let sel = self.libv.sel_track == Some(t.id);
                     let playing = core.current.and_then(|c| core.playlist.get(c)).map(|e| e.path.to_string_lossy() == t.path).unwrap_or(false);
@@ -358,6 +378,10 @@ impl App {
                     });
                 }
             });
+            super::list_nav_seen(ui, list_id, &out);
+            if row_clicked {
+                ui.memory_mut(|m| m.request_focus(list_id));
+            }
 
             if let Some((i, what)) = action {
                 let path = PathBuf::from(&self.libv.tracks[i].path);

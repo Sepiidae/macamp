@@ -124,6 +124,99 @@ pub(crate) fn activated(r: &egui::Response) -> bool {
     r.double_clicked() || (cfg!(target_os = "android") && r.clicked())
 }
 
+/// Focus ring colour: bright amber, well above 3:1 against every panel colour.
+const FOCUS_RING: Color32 = Color32::from_rgb(0xff, 0xd0, 0x40);
+
+/// Keyboard result for a list.
+pub(crate) struct ListNav {
+    /// The row the keyboard moved to, if it moved.
+    pub moved_to: Option<usize>,
+    /// Enter was pressed on `cursor`.
+    pub activate: bool,
+    /// Shift+F10: open the cursor row's right-click menu.
+    pub menu: bool,
+}
+
+/// Open a list row's right-click menu from the keyboard, just below the row. Tab then moves into
+/// the menu (its items come right after the list in the focus order) and Escape closes it.
+pub(crate) fn open_row_menu(resp: &egui::Response) {
+    let id = egui::Popup::default_response_id(resp);
+    // A context menu reads its position from memory (PopupAnchor::PointerFixed); open_popup_at is
+    // the only way to set it in egui 0.32.
+    #[allow(deprecated)]
+    resp.ctx.memory_mut(|m| m.open_popup_at(id, resp.rect.left_bottom() + vec2(24.0, 0.0)));
+}
+
+/// Arrow / Page / Home / End / Enter handling for a list that is focused as one Tab stop.
+/// `cursor` is the selected row; `page` how many rows fit.
+pub(crate) fn list_keys(ui: &Ui, id: egui::Id, n: usize, cursor: Option<usize>, page: usize) -> ListNav {
+    let mut nav = ListNav { moved_to: None, activate: false, menu: false };
+    if n == 0 || !ui.memory(|m| m.has_focus(id)) {
+        return nav;
+    }
+    // Keep vertical arrows for the list instead of moving focus to another widget.
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(id, egui::EventFilter { vertical_arrows: true, horizontal_arrows: false, tab: false, escape: false })
+    });
+    use egui::Modifiers as M;
+    let (down, up, pd, pu, home, end, enter, menu) = ui.input_mut(|i| {
+        (
+            i.count_and_consume_key(M::NONE, Key::ArrowDown),
+            i.count_and_consume_key(M::NONE, Key::ArrowUp),
+            i.count_and_consume_key(M::NONE, Key::PageDown),
+            i.count_and_consume_key(M::NONE, Key::PageUp),
+            i.consume_key(M::NONE, Key::Home),
+            i.consume_key(M::NONE, Key::End),
+            i.consume_key(M::NONE, Key::Enter),
+            i.consume_key(M::SHIFT, Key::F10),
+        )
+    });
+    nav.menu = menu && cursor.is_some();
+    let page = page.max(1) as i64;
+    let last = n as i64 - 1;
+    let step = down as i64 - up as i64 + (pd as i64 - pu as i64) * page;
+    let target = if home {
+        Some(0)
+    } else if end {
+        Some(last)
+    } else if step != 0 {
+        Some(match cursor {
+            Some(c) => (c.min(n - 1) as i64 + step).clamp(0, last),
+            None => if step > 0 { 0 } else { last },
+        })
+    } else {
+        None
+    };
+    nav.moved_to = target.map(|t| t as usize);
+    nav.activate = enter && cursor.is_some();
+    nav
+}
+
+/// A `show_rows` list as a single Tab stop. Call before drawing the rows (whose own Sense must
+/// not be focusable); `rect` is where the list will be. Returns the keys and, when the cursor
+/// moved off screen, the scroll offset that brings it back into view.
+pub(crate) fn list_nav(ui: &mut Ui, id: egui::Id, rect: Rect, n: usize, cursor: Option<usize>, row_h: f32) -> (ListNav, Option<f32>) {
+    ui.interact(rect, id, Sense::FOCUSABLE);
+    let (off, view_h) = ui.data(|d| d.get_temp::<(f32, f32)>(id)).unwrap_or((0.0, rect.height()));
+    let nav = list_keys(ui, id, n, cursor, (view_h / row_h).floor() as usize);
+    let scroll = nav.moved_to.and_then(|i| {
+        let y = i as f32 * row_h;
+        if y < off {
+            Some(y)
+        } else if y + row_h > off + view_h {
+            Some(y + row_h - view_h)
+        } else {
+            None
+        }
+    });
+    (nav, scroll)
+}
+
+/// Remember where a `list_nav` list is scrolled, for the next frame's keyboard moves.
+pub(crate) fn list_nav_seen<R>(ui: &Ui, id: egui::Id, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+    ui.data_mut(|d| d.insert_temp(id, (out.state.offset.y, out.inner_rect.height())));
+}
+
 fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).unwrap_or_default()
 }
@@ -185,6 +278,10 @@ pub struct App {
     small_screen_init: bool,
     /// The saved text size has been applied (desktop zoom).
     zoom_init: bool,
+    /// Focus is being moved with the keyboard, so show the focus ring.
+    kb_focus: bool,
+    /// Debug builds: queued RUSTYAMP_TEST_KEYS presses.
+    test_keys: Option<Vec<(Instant, String)>>,
     /// Reduce-motion smoothing of visualizer frames.
     flash: crate::viz::calm::FlashLimiter,
     /// The left column is in a scroll area (the playlist then gets a fixed height).
@@ -276,6 +373,8 @@ impl App {
             show_eq: true,
             small_screen_init: false,
             zoom_init: false,
+            kb_focus: false,
+            test_keys: None,
             flash: Default::default(),
             left_scroll: false,
             toolbar_w: 300.0,
@@ -346,9 +445,16 @@ impl App {
             }
         }
 
-        if ctx.wants_keyboard_input() {
+        // Typing in a text field: no shortcuts. (egui's wants_keyboard_input() is true for any
+        // focused widget, including buttons, so check for a text field directly.)
+        let focused = ctx.memory(|m| m.focused());
+        if focused.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some()) {
             return;
         }
+        // A focused widget gets Space/Enter (activate) and arrows (move focus / move in a list);
+        // the global shortcuts only take them when nothing has focus. Ctrl/⌘ + arrows always
+        // seek and change the volume.
+        let focus_clicks = focused.and_then(|id| ctx.read_response(id)).is_some_and(|r| r.sense.senses_click());
         let (cmd, keys) = ctx.input(|i| {
             let k = |key: Key| i.key_pressed(key);
             (
@@ -368,6 +474,11 @@ impl App {
         }
         if cmd && l {
             self.pending.push(Action::OpenFolder);
+            return;
+        }
+        let (space, enter) = (space && !focus_clicks, enter && focused.is_none());
+        let (left, right, up, down) = if cmd || focused.is_none() { (left, right, up, down) } else { (false, false, false, false) };
+        if esc && self.close_top_dialog() {
             return;
         }
         if z { core.previous(); }
@@ -393,6 +504,34 @@ impl App {
                 core.play_index(i);
             }
         }
+    }
+
+    /// Escape closes the front-most dialog. Returns whether one was open.
+    fn close_top_dialog(&mut self) -> bool {
+        for open in [&mut self.libv.tag.open, &mut self.libv.organize.open, &mut self.show_update, &mut self.show_skins, &mut self.show_remote] {
+            if *open {
+                *open = false;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Draw a ring around the focused widget while the keyboard is being used to move focus.
+    fn focus_ring(&mut self, ctx: &egui::Context) {
+        let (tab, pointer) = ctx.input(|i| (i.key_pressed(Key::Tab), i.pointer.any_pressed()));
+        if tab {
+            self.kb_focus = true;
+        } else if pointer {
+            self.kb_focus = false;
+        }
+        if !self.kb_focus {
+            return;
+        }
+        let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else { return };
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("focus_ring")));
+        let rect = r.rect.expand(1.0);
+        p.rect_stroke(rect, 3.0, Stroke::new(2.0f32, FOCUS_RING), egui::StrokeKind::Outside);
     }
 
     fn set_stage_full(&mut self, ctx: &egui::Context, full: bool) {
@@ -831,14 +970,29 @@ impl App {
                 sa = sa.vertical_scroll_offset((i as f32 * ROW_H - list_h / 2.0).max(0.0));
             }
             let n = core.playlist.len();
+            let list_id = ui.id().with("playlist_keys");
+            let (nav, scroll) = list_nav(ui, list_id, lr, n, self.pl_anchor.filter(|a| self.pl_sel.contains(a)), ROW_H);
+            if let Some(i) = nav.moved_to {
+                self.pl_sel = [i].into_iter().collect();
+                self.pl_anchor = Some(i);
+            }
+            if let Some(o) = scroll {
+                sa = sa.vertical_scroll_offset(o);
+            }
+            let mut row_clicked = false;
+            let menu_row = self.pl_anchor.filter(|_| nav.menu);
             let mut play: Option<usize> = None;
             let mut remove: Vec<usize> = Vec::new();
             let mut reveal_path: Option<PathBuf> = None;
             let mut edit_path: Option<PathBuf> = None;
-            sa.show_rows(&mut child, ROW_H, n, |ui, range| {
+            let out = sa.show_rows(&mut child, ROW_H, n, |ui, range| {
                 for i in range {
                     let e = &core.playlist[i];
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::CLICK);
+                    row_clicked |= resp.clicked() || resp.secondary_clicked();
+                    if menu_row == Some(i) {
+                        open_row_menu(&resp);
+                    }
                     let p = ui.painter();
                     let selected = self.pl_sel.contains(&i);
                     if selected {
@@ -891,6 +1045,13 @@ impl App {
                     });
                 }
             });
+            list_nav_seen(ui, list_id, &out);
+            if row_clicked {
+                ui.memory_mut(|m| m.request_focus(list_id));
+            }
+            if nav.activate {
+                play = self.pl_anchor;
+            }
             if let Some(i) = play {
                 core.play_index(i);
             }
@@ -1323,6 +1484,34 @@ fn draw_caption(p: &egui::Painter, img: Rect, text: &str) {
 }
 
 impl eframe::App for App {
+    /// Debug builds: RUSTYAMP_TEST_KEYS="Tab,Tab,shift+Tab,ArrowDown,Enter" presses those keys,
+    /// one every 300 ms starting 4 s after launch, for testing keyboard navigation.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let keys = self.test_keys.get_or_insert_with(|| {
+            let list = std::env::var("RUSTYAMP_TEST_KEYS").unwrap_or_default();
+            let at = Instant::now() + Duration::from_secs(4);
+            list.split(',').filter(|k| !k.trim().is_empty()).enumerate().map(|(i, k)| (at + Duration::from_millis(300 * i as u64), k.trim().to_string())).collect()
+        });
+        let Some((at, name)) = keys.first().cloned() else { return };
+        if Instant::now() < at {
+            return;
+        }
+        keys.remove(0);
+        let (mods, key) = match name.split_once('+') {
+            Some((m, k)) => (m.to_ascii_lowercase(), k.to_string()),
+            None => (String::new(), name.clone()),
+        };
+        let Some(key) = Key::from_name(&key) else { return eprintln!("RUSTYAMP_TEST_KEYS: unknown key {name}") };
+        let modifiers = egui::Modifiers { shift: mods.contains("shift"), command: mods.contains("cmd") || mods.contains("ctrl"), ctrl: mods.contains("ctrl"), mac_cmd: cfg!(target_os = "macos") && mods.contains("cmd"), alt: mods.contains("alt") };
+        for pressed in [true, false] {
+            raw.events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        }
+        raw.modifiers = modifiers;
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32();
@@ -1415,6 +1604,7 @@ impl eframe::App for App {
         self.remote_window(ctx);
         self.skins_window(ctx, &mut core);
         self.update_window(ctx);
+        self.focus_ring(ctx);
 
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_secs(4) {

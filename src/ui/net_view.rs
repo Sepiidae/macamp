@@ -278,10 +278,34 @@ impl App {
                     .collect();
                 let playing = core.current.and_then(|i| core.playlist.get(i)).map(|e| e.path.to_string_lossy().to_string());
                 let w = ui.available_width();
-                egui::ScrollArea::vertical().id_salt("net_items").auto_shrink([false, false]).show_rows(ui, 20.0, shown.len(), |ui, range| {
+                let list_id = ui.id().with("net_items_keys");
+                let list_rect = egui::Rect::from_min_size(ui.cursor().min, ui.available_size());
+                let cursor = nv.selected.as_deref().and_then(|s| shown.iter().position(|i| i.id == s));
+                let (nav, scroll) = super::list_nav(ui, list_id, list_rect, shown.len(), cursor, 20.0);
+                if let Some(i) = nav.moved_to {
+                    nv.selected = Some(shown[i].id.clone());
+                }
+                if let Some(it) = cursor.filter(|_| nav.activate).map(|i| shown[i]) {
+                    if it.kind == Kind::Folder {
+                        open = Some((server.clone(), it.id.clone(), it.title.clone()));
+                    } else if let Some(e) = it.entry() {
+                        add = Some((vec![e], true));
+                    }
+                }
+                let mut row_clicked = false;
+                let menu_row = cursor.filter(|_| nav.menu).map(|i| shown[i].id.clone());
+                let mut sa = egui::ScrollArea::vertical().id_salt("net_items").auto_shrink([false, false]);
+                if let Some(o) = scroll {
+                    sa = sa.vertical_scroll_offset(o);
+                }
+                let out = sa.show_rows(ui, 20.0, shown.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for it in &shown[range] {
-                        let (r, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::CLICK);
+                        row_clicked |= resp.clicked() || resp.secondary_clicked();
+                        if menu_row.as_deref() == Some(it.id.as_str()) {
+                            super::open_row_menu(&resp);
+                        }
                         let sel = nv.selected.as_deref() == Some(it.id.as_str());
                         let is_playing = it.entry().is_some_and(|e| playing.as_deref() == Some(e.path.to_string_lossy().as_ref()));
                         let p = ui.painter();
@@ -366,6 +390,10 @@ impl App {
                         });
                     }
                 });
+                super::list_nav_seen(ui, list_id, &out);
+                if row_clicked {
+                    ui.memory_mut(|m| m.request_focus(list_id));
+                }
                 if nv.items.is_empty() && nv.browse.is_none() {
                     ui.label(egui::RichText::new("This folder is empty.").color(TEXT_DIM));
                 }
