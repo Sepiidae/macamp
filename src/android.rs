@@ -140,9 +140,12 @@ fn sdk_int() -> i32 {
     with_activity(|env, _| env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()).unwrap_or(0)
 }
 
+const NOTIFY: &str = "android.permission.POST_NOTIFICATIONS";
+
 fn media_permissions() -> Vec<&'static str> {
     if sdk_int() >= 33 {
-        vec!["android.permission.READ_MEDIA_AUDIO", "android.permission.READ_MEDIA_VIDEO"]
+        // Notifications: the playback service's "Playing" notification (tap to return).
+        vec!["android.permission.READ_MEDIA_AUDIO", "android.permission.READ_MEDIA_VIDEO", NOTIFY]
     } else {
         vec!["android.permission.READ_EXTERNAL_STORAGE"]
     }
@@ -172,7 +175,8 @@ fn request(perms: &[&str]) -> anyhow::Result<()> {
 fn media_permission_then_scan() -> anyhow::Result<()> {
     let perms = media_permissions();
     let main = perms[0];
-    if !granted(main) {
+    let asked = !granted(main);
+    if asked {
         // Give the window a moment to appear so the system dialog shows over it.
         std::thread::sleep(Duration::from_millis(800));
         request(&perms)?;
@@ -187,6 +191,11 @@ fn media_permission_then_scan() -> anyhow::Result<()> {
         }
     }
     log::info!("music permission granted");
+    if !asked && sdk_int() >= 33 && !granted(NOTIFY) {
+        // Installs from before the playback service: ask once more (Android stops showing the
+        // dialog after it has been declined twice).
+        let _ = request(&[NOTIFY]);
+    }
     let mut lib = crate::library::Library::open_default()?;
     if lib.folders().is_empty() {
         for d in ["/storage/emulated/0/Music", "/storage/emulated/0/Download"] {
@@ -217,4 +226,28 @@ pub fn animations_off() -> bool {
         Ok(scale == 0.0)
     })
     .unwrap_or(false)
+}
+
+/// Start (with the track title for its notification) or stop the media-playback foreground
+/// service that keeps Android from suspending RustyAmp while it plays with the screen off.
+pub fn playback_service(on: bool, title: &str) {
+    let r = with_activity(|env, act| {
+        // App classes aren't visible to FindClass on native threads; use the app's class loader.
+        let loader = env.call_method(act, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let name = env.new_string("io.github.rustyamp.PlaybackService")?;
+        let cls = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?.l()?;
+        let intent = env.new_object("android/content/Intent", "(Landroid/content/Context;Ljava/lang/Class;)V", &[act.into(), (&cls).into()])?;
+        if on {
+            let key = env.new_string("title")?;
+            let val = env.new_string(title)?;
+            env.call_method(&intent, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[(&key).into(), (&val).into()])?;
+            env.call_method(act, "startForegroundService", "(Landroid/content/Intent;)Landroid/content/ComponentName;", &[(&intent).into()])?;
+        } else {
+            env.call_method(act, "stopService", "(Landroid/content/Intent;)Z", &[(&intent).into()])?;
+        }
+        Ok(())
+    });
+    if let Err(e) = r {
+        log::warn!("playback service ({}): {e:#}", if on { "start" } else { "stop" });
+    }
 }

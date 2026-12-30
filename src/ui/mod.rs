@@ -279,6 +279,9 @@ pub struct App {
     small_screen_init: bool,
     /// The saved text size has been applied (desktop zoom).
     zoom_init: bool,
+    /// Android: the title the playback foreground service was started with (None = stopped).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fgs_title: Option<String>,
     /// Focus is being moved with the keyboard, so show the focus ring.
     kb_focus: bool,
     /// Debug builds: queued RUSTYAMP_TEST_KEYS presses.
@@ -374,6 +377,7 @@ impl App {
             show_eq: true,
             small_screen_init: false,
             zoom_init: false,
+            fgs_title: None,
             kb_focus: false,
             test_keys: None,
             flash: Default::default(),
@@ -1595,6 +1599,17 @@ impl eframe::App for App {
             self.last_cycle = now;
         }
 
+        #[cfg(target_os = "android")]
+        {
+            // Keep a foreground service running while a track is loaded, so playback survives the
+            // screen turning off; restart it when the track changes to update its notification.
+            let want = (core.state != PlayState::Stopped)
+                .then(|| core.current.and_then(|c| core.playlist.get(c)).map(|e| e.display()).unwrap_or_default());
+            if want != self.fgs_title {
+                crate::android::playback_service(want.is_some(), want.as_deref().unwrap_or(""));
+                self.fgs_title = want;
+            }
+        }
         self.handle_input(ctx, &mut core);
         self.sync_skin(ctx, &mut core);
         if cfg!(target_os = "android") {

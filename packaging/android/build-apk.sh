@@ -3,7 +3,7 @@
 #
 #   packaging/android/build-apk.sh [--debug] [ABI...]      ABIs: arm64-v8a (default), x86_64
 #
-# Needs: ANDROID_HOME (SDK with build-tools and a platform), ANDROID_NDK_HOME, cargo-ndk, and the
+# Needs: ANDROID_HOME (SDK with build-tools and a platform), ANDROID_NDK_HOME, cargo-ndk, a JDK, and the
 # Rust targets aarch64-linux-android / x86_64-linux-android.
 # Signing: ANDROID_KEYSTORE (path), ANDROID_KEYSTORE_PASSWORD and optionally ANDROID_KEY_ALIAS
 # (default "rustyamp"). Without them the APK is signed with the debug key (~/.android/debug.keystore).
@@ -52,7 +52,11 @@ done
   --version-code "$VCODE" --version-name "$VERSION" "$OUT/res.zip"
 # Native libraries are extracted at install time (extractNativeLibs="true"), so they can be
 # compressed; ffmpeg and ffprobe must be real files to be run.
-(cd "$OUT" && zip -q -r base.apk lib)
+# The playback foreground service, RustyAmp's only Java class.
+mkdir -p "$OUT/classes"
+javac --release 11 -nowarn -classpath "$PLATFORM/android.jar" -d "$OUT/classes" packaging/android/java/io/github/rustyamp/*.java
+"$BT/d8" --release --min-api "$MIN_SDK" --lib "$PLATFORM/android.jar" --output "$OUT" $(find "$OUT/classes" -name '*.class')
+(cd "$OUT" && zip -q -r base.apk lib classes.dex)
 "$BT/zipalign" -f -P 16 4 "$OUT/base.apk" "$OUT/aligned.apk"
 
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
