@@ -18,6 +18,10 @@ what doesn't yet, and how to tell us about barriers.
   visuals, `N`/`P` next/previous visual, `Enter` plays the selected playlist item, `Delete`
   removes it, `Ctrl`/`⌘`+`O` opens files, `Ctrl`/`⌘`+`L` opens a folder. The full list is in the
   README under "Keyboard".
+- **Keyboard focus:** Tab / Shift+Tab reach every control, with a high-contrast amber focus
+  ring while you use the keyboard. Lists take ↑ / ↓ / Page Up / Page Down / Home / End and Enter
+  once focused, Shift+F10 opens a row's right-click menu, Escape closes menus and dialogs, and ⌘ / Ctrl + arrows seek and change the volume from
+  anywhere.
 - **Text size:** ☰ → Text size, or `Ctrl`/`⌘` `+` / `−` / `0`, scales the whole interface from
   75% to 200% and is remembered. At large sizes the tab row and toolbar wrap and the left column
   scrolls; a bigger window helps at 200%.
@@ -49,7 +53,6 @@ what doesn't yet, and how to tell us about barriers.
 - **Screen readers:** many custom-drawn parts (the playlist and library rows, the network browser,
   pixel-art skins, sliders and the visualizer) aren't fully described to screen readers yet. The
   Android build has no screen-reader support (TalkBack) at the moment.
-- **Keyboard focus:** moving focus between panels and list rows with the keyboard is limited.
 - **Classic skins:** the pixel-art buttons, EQ labels and kbps/kHz fields keep the skin's own small
   bitmap font, and a third-party skin's artwork can still have low contrast. Use the native look
   if they are hard to read.

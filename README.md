@@ -106,12 +106,21 @@ rustyamp play|pause|toggle|stop|next|previous
 |---|---|---|---|
 | Z / X / C / V / B | prev / play / pause / stop / next | Space | play/pause |
 | ← / → | seek ∓5 s | ↑ / ↓ | volume |
+| ⌘← / Ctrl+← … | seek / volume, even when a control has focus | Esc | close the open dialog, leave fullscreen, or drop focus |
 | N / P | next / previous visualizer preset | F | fullscreen stage (Esc exits) |
 | ⌘O / Ctrl+O | open files | ⌘L / Ctrl+L | open folder |
 | Delete | remove selected playlist items | Enter | play selected |
 | ⌘+ / Ctrl+ | larger text (up to 200%) | ⌘− / Ctrl− | smaller text (⌘0 / Ctrl+0 resets) |
 
 The text size is also in the ☰ menu (on Android too) and is remembered.
+
+**Moving around without a mouse:** Tab / Shift+Tab move focus through every button, slider,
+menu, search field and list, with an amber focus ring. Space or Enter presses the focused
+control. Each list (playlist, library tracks, network items) is a single Tab stop: once it has
+focus, ↑ / ↓, Page Up / Page Down and Home / End move the selection and Enter plays or opens
+the item. While a control has focus, the arrow keys belong to it; use ⌘ / Ctrl with the arrows
+to seek or change the volume. Shift+F10 opens the selected row's right-click menu; Tab moves
+into it and Escape closes it.
 
 Click the time display to toggle elapsed/remaining. Click the stage for the next preset;
 double-click for fullscreen. Drag files onto the window to queue them, or onto the

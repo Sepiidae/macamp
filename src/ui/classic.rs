@@ -694,6 +694,25 @@ impl App {
                 self.cl_pl_top = (self.cl_pl_top as i64 + steps as i64).clamp(0, max_top as i64) as usize;
             }
         }
+        // Keyboard: the list is one Tab stop; arrows / Page / Home / End move, Enter plays.
+        if lresp.clicked() || lresp.secondary_clicked() {
+            ui.memory_mut(|m| m.request_focus(lresp.id));
+        }
+        let nav = super::list_keys(ui, lresp.id, n, self.pl_anchor.filter(|a| self.pl_sel.contains(a)), visible);
+        if let Some(i) = nav.moved_to {
+            self.pl_sel = [i].into_iter().collect();
+            self.pl_anchor = Some(i);
+            if i < self.cl_pl_top {
+                self.cl_pl_top = i;
+            } else if i >= self.cl_pl_top + visible {
+                self.cl_pl_top = i + 1 - visible;
+            }
+        }
+        if nav.activate {
+            if let Some(i) = self.pl_anchor {
+                core.play_index(i);
+            }
+        }
         self.cl_pl_top = self.cl_pl_top.min(max_top);
         let font = FontId::proportional(9.5 * v.s * ts);
         let clip = p.with_clip_rect(lr);
