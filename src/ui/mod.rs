@@ -80,6 +80,7 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([960.0, 600.0])
             .with_title("RustyAmp")
+            .with_icon(app_icon())
             .with_drag_and_drop(true),
         ..Default::default()
     };
@@ -96,6 +97,12 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
     core.lock().save_settings();
     crate::control::remove_control_file();
     res.map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// RustyAmp's own window icon. Without one eframe uses its default (the egui "E"), which on
+/// macOS also replaces the app's Dock icon once the window opens.
+fn app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).unwrap_or_default()
 }
 
 enum Action {
