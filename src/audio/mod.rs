@@ -68,6 +68,18 @@ pub struct Shared {
     pub info: Mutex<TrackInfo>,
     pub error: Mutex<Option<String>>,
     pub device_name: Mutex<String>,
+    /// When the output callback last ran (ms on `now_ms`'s clock): a stalled stream stops calling.
+    last_callback_ms: AtomicU64,
+    /// The output stream reported an error (device gone, disconnected).
+    stream_failed: AtomicBool,
+    /// The output was reopened at a different sample rate: the current item must be decoded again.
+    pub rate_changed: AtomicBool,
+}
+
+/// Milliseconds since the process started (monotonic).
+fn now_ms() -> u64 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
 impl Shared {
@@ -122,29 +134,20 @@ impl Engine {
             info: Mutex::new(TrackInfo::default()),
             error: Mutex::new(None),
             device_name: Mutex::new(String::new()),
+            last_callback_ms: AtomicU64::new(0),
+            stream_failed: AtomicBool::new(false),
+            rate_changed: AtomicBool::new(false),
         });
 
-        // The cpal stream is not Send on every platform, so it lives on its own thread.
+        // The cpal stream is not Send on every platform, so it lives on its own thread, which
+        // also reopens it when it fails: the device went away, a phone call took the audio, the
+        // system closed the stream, or (desktop) the default output device changed.
         let (ready_tx, ready_rx) = crossbeam_channel::bounded::<()>(1);
         {
             let shared = shared.clone();
             std::thread::Builder::new()
                 .name("audio-out".into())
-                .spawn(move || {
-                    let stream = match build_stream(shared.clone()) {
-                        Ok(s) => Some(s),
-                        Err(e) => {
-                            eprintln!("rustyamp: audio output unavailable: {e}");
-                            *shared.error.lock() = Some(format!("audio output unavailable: {e}"));
-                            None
-                        }
-                    };
-                    let _ = ready_tx.send(());
-                    let _keep = stream;
-                    loop {
-                        std::thread::park();
-                    }
-                })
+                .spawn(move || output_thread(shared, ready_tx))
                 .expect("spawn audio thread");
         }
         let _ = ready_rx.recv_timeout(Duration::from_secs(5));
@@ -302,6 +305,61 @@ fn decoder_thread(shared: Arc<Shared>, rx: Receiver<DecCmd>) {
     }
 }
 
+fn output_thread(shared: Arc<Shared>, ready: crossbeam_channel::Sender<()>) {
+    let open = |shared: &Arc<Shared>| match build_stream(shared.clone()) {
+        Ok(s) => {
+            *shared.error.lock() = None;
+            Some(s)
+        }
+        Err(e) => {
+            eprintln!("rustyamp: audio output unavailable: {e}");
+            *shared.error.lock() = Some(format!("audio output unavailable: {e}"));
+            None
+        }
+    };
+    let mut stream = open(&shared);
+    let _ = ready.send(());
+    let mut last_try = now_ms();
+    let mut last_device_check = now_ms();
+    // Debug builds: RUSTYAMP_AUDIO_FAULT_SECS=N pretends the stream failed after N seconds.
+    let mut fault_at = cfg!(debug_assertions)
+        .then(|| std::env::var("RUSTYAMP_AUDIO_FAULT_SECS").ok()?.parse::<u64>().ok())
+        .flatten()
+        .map(|s| now_ms() + s * 1000);
+    loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let now = now_ms();
+        if fault_at.is_some_and(|t| now >= t) {
+            fault_at = None;
+            shared.stream_failed.store(true, Ordering::Relaxed);
+        }
+        let failed = shared.stream_failed.load(Ordering::Relaxed);
+        // A healthy stream calls back every few ms, even while paused (it plays silence).
+        let stalled = stream.is_some() && now.saturating_sub(shared.last_callback_ms.load(Ordering::Relaxed)) > 2000;
+        let mut device_changed = false;
+        if !cfg!(target_os = "android") && stream.is_some() && now - last_device_check > 2000 {
+            last_device_check = now;
+            let name = cpal::default_host().default_output_device().and_then(|d| d.name().ok());
+            device_changed = name.is_some_and(|n| n != *shared.device_name.lock());
+        }
+        if !(failed || stalled || device_changed || stream.is_none()) || now - last_try < 2000 {
+            continue;
+        }
+        last_try = now;
+        let why = if device_changed { "output device changed" } else if failed { "stream error" } else if stalled { "stream stalled" } else { "retrying" };
+        eprintln!("rustyamp: reopening audio output ({why})");
+        let old_rate = shared.sample_rate();
+        drop(stream.take());
+        shared.stream_failed.store(false, Ordering::Relaxed);
+        shared.last_callback_ms.store(now_ms(), Ordering::Relaxed);
+        stream = open(&shared);
+        if stream.is_some() && shared.sample_rate() != old_rate {
+            shared.buffer.lock().clear();
+            shared.rate_changed.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 fn build_stream(shared: Arc<Shared>) -> anyhow::Result<cpal::Stream> {
     let host = cpal::default_host();
     let device = host
@@ -312,6 +370,7 @@ fn build_stream(shared: Arc<Shared>) -> anyhow::Result<cpal::Stream> {
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
     shared.rate.store(config.sample_rate.0, Ordering::SeqCst);
+    shared.last_callback_ms.store(now_ms(), Ordering::Relaxed);
     let stream = match format {
         cpal::SampleFormat::F32 => run::<f32>(&device, &config, shared)?,
         cpal::SampleFormat::I16 => run::<i16>(&device, &config, shared)?,
@@ -331,9 +390,11 @@ where
     let rate = config.sample_rate.0 as f32;
     let mut eq = Equalizer::default();
     let mut eq_gen = 0u64;
+    let on_error = shared.clone();
     let stream = device.build_output_stream(
         config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            shared.last_callback_ms.store(now_ms(), Ordering::Relaxed);
             let ts = info.timestamp();
             if let Some(d) = ts.playback.duration_since(&ts.callback) {
                 let l = d.as_secs_f32().min(1.0);
@@ -387,7 +448,10 @@ where
             drop(buf);
             shared.played_frames.fetch_add(got, Ordering::Relaxed);
         },
-        |e| eprintln!("rustyamp: audio stream error: {e}"),
+        move |e| {
+            eprintln!("rustyamp: audio stream error: {e}");
+            on_error.stream_failed.store(true, Ordering::Relaxed);
+        },
         None,
     )?;
     Ok(stream)
