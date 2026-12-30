@@ -183,6 +183,12 @@ pub struct App {
     stage_full: bool,
     show_eq: bool,
     small_screen_init: bool,
+    /// The saved text size has been applied (desktop zoom).
+    zoom_init: bool,
+    /// The left column is in a scroll area (the playlist then gets a fixed height).
+    left_scroll: bool,
+    /// Width of the tab row's right-hand toolbar last frame (to decide the tab row layout).
+    toolbar_w: f32,
     show_pl: bool,
     remaining: bool,
     pl_sel: BTreeSet<usize>,
@@ -219,11 +225,11 @@ pub struct App {
 impl App {
     /// Phones: scale the UI down so the desktop layout fits (at least ~1180×560 points), keep it
     /// clear of the navigation bar, and start with the equalizer folded away on short screens.
-    fn fit_small_screen(&mut self, ctx: &egui::Context) {
+    fn fit_small_screen(&mut self, ctx: &egui::Context, text_scale: f32) {
         let ppp = ctx.pixels_per_point();
         let px = ctx.screen_rect().size() * ppp;
         let native = ctx.native_pixels_per_point().unwrap_or(ppp);
-        let target = (px.x / 1180.0).min(px.y / 560.0).min(native).max(0.75);
+        let target = (px.x / 1180.0).min(px.y / 560.0).min(native).max(0.75) * text_scale;
         if (target - ppp).abs() > 0.02 {
             ctx.set_pixels_per_point(target);
         }
@@ -267,6 +273,9 @@ impl App {
             stage_full: false,
             show_eq: true,
             small_screen_init: false,
+            zoom_init: false,
+            left_scroll: false,
+            toolbar_w: 300.0,
             show_pl: true,
             remaining: false,
             pl_sel: BTreeSet::new(),
@@ -810,7 +819,7 @@ impl App {
                 self.pl_scroll_to = core.current;
                 self.track_shown_at = Instant::now();
             }
-            let list_h = (ui.available_height() - 26.0).max(60.0);
+            let list_h = if self.left_scroll { 260.0 } else { (ui.available_height() - 26.0).max(60.0) };
             let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), list_h), Sense::hover());
             lcd(ui.painter(), lr);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(lr.shrink(2.0)));
@@ -929,11 +938,21 @@ impl App {
     // ---- central area ----------------------------------------------------------------------
 
     fn central(&mut self, ui: &mut Ui, core: &mut Core, dt: f32) {
+        let mut two_rows = false;
         if !self.stage_full {
-            ui.horizontal(|ui| {
+            // Full tab names if they fit beside the toolbar, else short ones; if even those
+            // don't fit (large text, narrow window), the toolbar gets its own row.
+            let avail = ui.available_width();
+            let short;
+            (short, two_rows) = if 480.0 + self.toolbar_w <= avail {
+                (false, false)
+            } else if 280.0 + self.toolbar_w <= avail {
+                (true, false)
+            } else {
+                (true, true)
+            };
+            let mut row = |ui: &mut Ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                // Narrow windows (phones, classic skins at large scale): short tab names.
-                let short = ui.available_width() < 760.0;
                 let name = |long: &'static str, brief: &'static str| if short { brief } else { long };
                 if tab_button(ui, name("VISUALIZER", "VIZ"), self.tab == Tab::Visualizer).clicked() { self.tab = Tab::Visualizer; }
                 // Video and live TV decode with the ffmpeg program (bundled in the Android APK;
@@ -950,72 +969,19 @@ impl App {
                 if tab_button(ui, name("NETWORK", "NET"), self.tab == Tab::Network).on_hover_text("Media servers and shares on your network (DLNA/UPnP, SMB, NFS)").clicked() {
                     self.tab = Tab::Network;
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    // Narrow windows (phones): no room for the preset list next to the tabs.
-                    let narrow = ui.available_width() < 430.0;
-                    let more = text_button(ui, "☰", 28.0).on_hover_text("Skins, updates");
-                    egui::Popup::menu(&more).show(|ui| {
-                        if ui.button("Skins…").clicked() {
-                            self.show_skins = true;
-                        }
-                        if ui.button("Web remote…").clicked() {
-                            self.show_remote = true;
-                        }
-                        if ui.button("Play the intro").clicked() {
-                            self.core.lock().play_intro();
-                            ui.close();
-                        }
-                        if ui.button("Check for updates…").clicked() {
-                            self.show_update = true;
-                            self.start_update_check();
-                        }
-                        let mut auto = crate::update::auto_check_enabled();
-                        if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
-                            crate::update::set_auto_check(auto);
-                        }
-                        ui.separator();
-                        ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
-                    });
-                    if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)
-                        .on_hover_text("Control RustyAmp and stream to phones, tablets and TVs on your network")
-                        .clicked()
-                    {
-                        self.show_remote = !self.show_remote;
-                    }
-                    if matches!(self.tab, Tab::Visualizer | Tab::Video) {
-                        if text_button(ui, "FULL", 44.0).on_hover_text("Fullscreen (F)").clicked() {
-                            self.set_stage_full(ui.ctx(), true);
-                        }
-                    }
-                    if self.tab == Tab::Video {
-                        self.caption_controls(ui, core);
-                    }
-                    if self.tab == Tab::Visualizer {
-                        if led_button(ui, "AUTO", core.viz.auto_cycle, 50.0).on_hover_text("Cycle presets automatically").clicked() {
-                            core.viz.auto_cycle = !core.viz.auto_cycle;
-                        }
-                        if text_button(ui, ">", 22.0).on_hover_text("Next preset (N)").clicked() {
-                            core.set_preset(core.viz.stage_preset + 1);
-                        }
-                        if !narrow {
-                            egui::ComboBox::from_id_salt("preset_combo")
-                                .selected_text(PRESETS[core.viz.stage_preset % PRESETS.len()])
-                                .width(150.0)
-                                .show_ui(ui, |ui| {
-                                    for (i, name) in PRESETS.iter().enumerate() {
-                                        if ui.button(*name).clicked() {
-                                            core.set_preset(i);
-                                        }
-                                    }
-                                });
-                        }
-                        if text_button(ui, "<", 22.0).on_hover_text("Previous preset (P)").clicked() {
-                            core.set_preset(core.viz.stage_preset + PRESETS.len() - 1);
-                        }
-                    }
-                });
-            });
+                if !two_rows {
+                    self.toolbar(ui, core, false);
+                }
+            };
+            // When even the short names don't fit, let the tabs wrap rather than overflow.
+            if two_rows {
+                ui.horizontal_wrapped(|ui| row(ui));
+            } else {
+                ui.horizontal(|ui| row(ui));
+            }
+        }
+        if two_rows && !self.stage_full {
+            ui.horizontal_wrapped(|ui| self.toolbar(ui, core, true));
         }
         let rect = ui.available_rect_before_wrap();
         match self.tab {
@@ -1025,6 +991,79 @@ impl App {
             Tab::Tv => self.tv_view(ui, core),
             Tab::Network => self.net_view(ui, core),
         }
+    }
+
+    /// Buttons on the right of the tab row: menu, remote, fullscreen, CC, visualizer presets.
+    fn toolbar(&mut self, ui: &mut Ui, core: &mut Core, wrap: bool) {
+            let used = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(wrap), |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                // Narrow windows (phones): no room for the preset list next to the tabs.
+                let narrow = ui.available_width() < 430.0;
+                let more = text_button(ui, "☰", 28.0).on_hover_text("Skins, updates");
+                egui::Popup::menu(&more).show(|ui| {
+                    if ui.button("Skins…").clicked() {
+                        self.show_skins = true;
+                    }
+                    if ui.button("Web remote…").clicked() {
+                        self.show_remote = true;
+                    }
+                    if ui.button("Play the intro").clicked() {
+                        self.core.lock().play_intro();
+                        ui.close();
+                    }
+                    if ui.button("Check for updates…").clicked() {
+                        self.show_update = true;
+                        self.start_update_check();
+                    }
+                    let mut auto = crate::update::auto_check_enabled();
+                    if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
+                        crate::update::set_auto_check(auto);
+                    }
+                    ui.separator();
+                    self.text_size_menu(ui, core);
+                    ui.separator();
+                    ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
+                });
+                if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)
+                    .on_hover_text("Control RustyAmp and stream to phones, tablets and TVs on your network")
+                    .clicked()
+                {
+                    self.show_remote = !self.show_remote;
+                }
+                if matches!(self.tab, Tab::Visualizer | Tab::Video) {
+                    if text_button(ui, "FULL", 44.0).on_hover_text("Fullscreen (F)").clicked() {
+                        self.set_stage_full(ui.ctx(), true);
+                    }
+                }
+                if self.tab == Tab::Video {
+                    self.caption_controls(ui, core);
+                }
+                if self.tab == Tab::Visualizer {
+                    if led_button(ui, "AUTO", core.viz.auto_cycle, 50.0).on_hover_text("Cycle presets automatically").clicked() {
+                        core.viz.auto_cycle = !core.viz.auto_cycle;
+                    }
+                    if text_button(ui, ">", 22.0).on_hover_text("Next preset (N)").clicked() {
+                        core.set_preset(core.viz.stage_preset + 1);
+                    }
+                    if !narrow {
+                        egui::ComboBox::from_id_salt("preset_combo")
+                            .selected_text(PRESETS[core.viz.stage_preset % PRESETS.len()])
+                            .width(150.0)
+                            .show_ui(ui, |ui| {
+                                for (i, name) in PRESETS.iter().enumerate() {
+                                    if ui.button(*name).clicked() {
+                                        core.set_preset(i);
+                                    }
+                                }
+                            });
+                    }
+                    if text_button(ui, "<", 22.0).on_hover_text("Previous preset (P)").clicked() {
+                        core.set_preset(core.viz.stage_preset + PRESETS.len() - 1);
+                    }
+                }
+                ui.min_rect().width()
+            });
+            self.toolbar_w = used.inner;
     }
 
     fn stage_view(&mut self, ui: &mut Ui, rect: Rect, core: &mut Core, dt: f32) {
@@ -1149,6 +1188,53 @@ impl App {
 }
 
 impl App {
+    /// Desktop: the text size is egui's zoom factor. Apply the saved size once, then follow
+    /// changes made with Ctrl/⌘ + / − / 0 (handled by egui) and save them.
+    fn sync_text_size(&mut self, ctx: &egui::Context, core: &mut Core) {
+        if !self.zoom_init {
+            self.zoom_init = true;
+            ctx.set_zoom_factor(core.text_scale);
+            return;
+        }
+        let z = ctx.zoom_factor();
+        if (z - core.text_scale).abs() > 0.005 {
+            let s = z.clamp(crate::core::TEXT_SCALE_MIN, crate::core::TEXT_SCALE_MAX);
+            if s != z {
+                ctx.set_zoom_factor(s);
+            }
+            core.text_scale = s;
+            core.save_settings();
+        }
+    }
+
+    fn set_text_size(&mut self, ctx: &egui::Context, core: &mut Core, s: f32) {
+        let s = ((s * 20.0).round() / 20.0).clamp(crate::core::TEXT_SCALE_MIN, crate::core::TEXT_SCALE_MAX);
+        core.text_scale = s;
+        if !cfg!(target_os = "android") {
+            ctx.set_zoom_factor(s);
+        }
+        core.save_settings();
+    }
+
+    /// "Text size  −  115%  +  Reset" row in the ☰ menu.
+    fn text_size_menu(&mut self, ui: &mut Ui, core: &mut Core) {
+        let s = core.text_scale;
+        let shortcut = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+        ui.horizontal(|ui| {
+            ui.label("Text size");
+            if ui.button(" − ").on_hover_text(format!("Smaller ({shortcut} −)")).clicked() {
+                self.set_text_size(ui.ctx(), core, s - 0.1);
+            }
+            ui.label(egui::RichText::new(format!("{:.0}%", s * 100.0)).monospace());
+            if ui.button(" + ").on_hover_text(format!("Larger ({shortcut} +)")).clicked() {
+                self.set_text_size(ui.ctx(), core, s + 0.1);
+            }
+            if (s - 1.0).abs() > 0.001 && ui.button("Reset").on_hover_text(format!("Normal size ({shortcut} 0)")).clicked() {
+                self.set_text_size(ui.ctx(), core, 1.0);
+            }
+        });
+    }
+
     /// CC button (and a track picker when the video has several caption tracks).
     fn caption_controls(&mut self, ui: &mut Ui, core: &mut Core) {
         let tracks: Option<Vec<String>> = core.captions.as_ref().map(|c| c.tracks.iter().map(|t| t.label.clone()).collect());
@@ -1239,7 +1325,9 @@ impl eframe::App for App {
         self.handle_input(ctx, &mut core);
         self.sync_skin(ctx, &mut core);
         if cfg!(target_os = "android") {
-            self.fit_small_screen(ctx);
+            self.fit_small_screen(ctx, core.text_scale);
+        } else {
+            self.sync_text_size(ctx, &mut core);
         }
 
         if !self.stage_full && self.classic.is_some() {
@@ -1255,12 +1343,23 @@ impl eframe::App for App {
                 .resizable(false)
                 .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(6)))
                 .show(ctx, |ui| {
-                    self.player_panel(ui, &mut core, dt);
-                    if self.show_eq {
-                        self.eq_panel(ui, &mut core);
-                    }
-                    if self.show_pl {
-                        self.playlist_panel(ui, &mut core);
+                    // Large text or a short window: scroll the column instead of cutting it off.
+                    let need = 240.0 + if self.show_eq { 250.0 } else { 0.0 } + if self.show_pl { 200.0 } else { 0.0 };
+                    let scroll = ui.available_height() < need;
+                    self.left_scroll = scroll;
+                    let mut body = |ui: &mut Ui| {
+                        self.player_panel(ui, &mut core, dt);
+                        if self.show_eq {
+                            self.eq_panel(ui, &mut core);
+                        }
+                        if self.show_pl {
+                            self.playlist_panel(ui, &mut core);
+                        }
+                    };
+                    if scroll {
+                        egui::ScrollArea::vertical().id_salt("left_scroll").auto_shrink([false, false]).show(ui, |ui| body(ui));
+                    } else {
+                        body(ui);
                     }
                 });
         }

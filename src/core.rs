@@ -73,6 +73,8 @@ struct Settings {
     intro_played: bool,
     #[serde(default)]
     captions: bool,
+    #[serde(default)]
+    text_scale: Option<f32>,
 }
 
 /// The startup clip (scripts/make_intro.sh), played once on first launch like a certain
@@ -87,6 +89,10 @@ pub fn intro_path() -> PathBuf {
     }
     p
 }
+
+/// Smallest and largest interface size (text size setting).
+pub const TEXT_SCALE_MIN: f32 = 0.75;
+pub const TEXT_SCALE_MAX: f32 = 2.0;
 
 pub struct Core {
     pub engine: Engine,
@@ -113,6 +119,8 @@ pub struct Core {
     pub captions_on: bool,
     /// Caption tracks of the video playing now.
     pub captions: Option<crate::captions::Captions>,
+    /// Interface size (1.0 = normal), saved.
+    pub text_scale: f32,
     rng: Rng,
     history: Vec<usize>,
     fail_streak: usize,
@@ -147,6 +155,7 @@ impl Core {
             intro_played: false,
             captions_on: false,
             captions: None,
+            text_scale: 1.0,
             rng: Rng::new(),
             history: Vec::new(),
             fail_streak: 0,
@@ -180,6 +189,7 @@ impl Core {
         self.skin = s.skin;
         self.intro_played = s.intro_played;
         self.captions_on = s.captions;
+        self.text_scale = s.text_scale.unwrap_or(1.0).clamp(TEXT_SCALE_MIN, TEXT_SCALE_MAX);
         if let Some(p) = s.playlist {
             self.playlist = p;
             self.current = s.current.filter(|c| *c < self.playlist.len());
@@ -199,6 +209,7 @@ impl Core {
             skin: self.skin.clone(),
             intro_played: self.intro_played,
             captions: self.captions_on,
+            text_scale: Some(self.text_scale),
         };
         if let Ok(text) = serde_json::to_string_pretty(&s) {
             let tmp = Self::settings_path().with_extension("json.tmp");
