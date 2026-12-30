@@ -233,6 +233,10 @@ fn handle(mut req: Request, core: Arc<Mutex<Core>>) {
                     serve_transcode(req, &e.path.to_string_lossy(), false, 0.0, false);
                 }
             }
+            Some(e) if crate::dlna::is_remote(&e.path) => {
+                let start: f64 = q.get("start").and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                serve_transcode(req, &crate::dlna::target(&e.path).to_string_lossy(), e.is_video, start, true);
+            }
             Some(e) => serve_media(req, &e.path, e.is_video, &q),
             None => {
                 let _ = req.respond(json_response(&json!({"error": "no such queue entry"}), 404));
@@ -601,8 +605,8 @@ fn hls_start(body: &Value, core: &Arc<Mutex<Core>>) -> Result<Value> {
         (t.path.clone(), t.is_video, false)
     } else if let Some(i) = body["queue"].as_u64() {
         let e = core.lock().playlist.get(i as usize).cloned().ok_or_else(|| anyhow!("no such queue entry"))?;
-        let s = e.path.to_string_lossy().to_string();
-        let live = crate::tv::is_stream(&s);
+        let s = crate::dlna::target(&e.path).to_string_lossy().to_string();
+        let live = !crate::dlna::is_remote(&e.path) && crate::tv::is_stream(&s);
         (s, e.is_video, live)
     } else if let Some(u) = body["tv"].as_str() {
         (u.to_string(), true, true)

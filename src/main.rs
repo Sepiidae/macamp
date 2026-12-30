@@ -3,6 +3,7 @@
 
 mod audio;
 mod control;
+mod dlna;
 mod core;
 mod library;
 mod mcp;

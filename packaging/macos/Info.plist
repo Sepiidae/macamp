@@ -12,7 +12,9 @@
   <key>CFBundleVersion</key><string>__VERSION__</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>RustyAmp looks for HDHomeRun TV tuners on your local network.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>RustyAmp looks for HDHomeRun TV tuners, media servers and shared folders on your local network.</string>
+  <key>NSBonjourServices</key>
+  <array><string>_smb._tcp</string><string>_nfs._tcp</string><string>_afpovertcp._tcp</string></array>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

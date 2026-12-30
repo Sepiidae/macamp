@@ -18,6 +18,12 @@ Runs on macOS, Windows and Linux.
 - **Live TV**: auto-discovers HDHomeRun tuners on your LAN and shows a channel grid. One
   tuner per channel: the stream is teed to the audio and video decoders.
 - **Internet radio and streams**: add any `http(s)://` URL to the playlist.
+- **Network media**: the NETWORK tab finds DLNA/UPnP media servers on your LAN (NAS boxes,
+  Plex, Jellyfin, Emby, MiniDLNA, Windows media sharing, TVs, HDHomeRun) with SSDP, browses
+  their folders (UPnP ContentDirectory) and plays or queues items and whole folders. Files keep
+  their length and can be seeked; broadcast items (TV channels, radio) play live. SMB, NFS and
+  AFP shares announced over Bonjour/mDNS are listed with an OPEN button that mounts them, so
+  their folders can be added to the library.
 - **Visualizations**
   - In the player: classic spectrum analyzer with falling peaks, or an oscilloscope (click to switch).
   - Full-size stage, 10 presets: Hyperspace Tunnel, Nebula Drift, Spectral Fire, Waterfall,
@@ -149,6 +155,10 @@ interfaces on port 8787, so only enable it on networks you trust.
      │                                                              mini vis + stage renderer
      └──▶ SQLite library (WAL; shared by GUI, MCP and CLI)
 ```
+
+Network discovery sends multicast on every network interface (not just the default route),
+so media servers are found even while a VPN is connected. On macOS the first search asks for
+Local Network access.
 
 Data lives in the platform data directory (`~/Library/Application Support/RustyAmp`,
 `%APPDATA%\RustyAmp`, `~/.local/share/RustyAmp`). Set `RUSTYAMP_DATA_DIR` to use a different one.

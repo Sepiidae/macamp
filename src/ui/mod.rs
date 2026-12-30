@@ -3,6 +3,7 @@
 
 mod classic;
 mod library_view;
+mod net_view;
 mod tv_view;
 pub mod skin;
 
@@ -167,6 +168,7 @@ pub struct App {
     lib: Option<Library>,
     libv: LibView,
     tv: tv_view::TvView,
+    net: net_view::NetView,
     scan: Option<Arc<Mutex<ScanState>>>,
     pending: Vec<Action>,
     toast: Option<(String, Instant)>,
@@ -217,6 +219,7 @@ impl App {
             lib: Library::open_default().ok(),
             libv: LibView::default(),
             tv: Default::default(),
+            net: Default::default(),
             scan: None,
             pending: Vec::new(),
             toast: None,
@@ -318,7 +321,7 @@ impl App {
 
     fn set_stage_full(&mut self, ctx: &egui::Context, full: bool) {
         self.stage_full = full;
-        if full && matches!(self.tab, Tab::Library | Tab::Tv) {
+        if full && matches!(self.tab, Tab::Library | Tab::Tv | Tab::Network) {
             self.tab = Tab::Visualizer;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(full));
@@ -874,6 +877,9 @@ impl App {
                 if tab_button(ui, "LIVE TV", self.tab == Tab::Tv).clicked() {
                     self.tab = Tab::Tv;
                 }
+                if tab_button(ui, "NETWORK", self.tab == Tab::Network).on_hover_text("Media servers and shares on your network (DLNA/UPnP, SMB, NFS)").clicked() {
+                    self.tab = Tab::Network;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     let more = text_button(ui, "☰", 28.0).on_hover_text("Skins, updates");
@@ -940,6 +946,7 @@ impl App {
             Tab::Video => self.video_view(ui, rect, core),
             Tab::Library => self.library_view(ui, core),
             Tab::Tv => self.tv_view(ui, core),
+            Tab::Network => self.net_view(ui, core),
         }
     }
 
@@ -1154,10 +1161,12 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Developer aid: with RUSTYAMP_SCREENSHOT=out.png, save the window's own pixels after 5 s.
+    /// Developer aid: with RUSTYAMP_SCREENSHOT=out.png, save the window's own pixels after 5 s
+    /// (or RUSTYAMP_SCREENSHOT_DELAY seconds).
     fn debug_screenshot(&mut self, ctx: &egui::Context) {
         let Some(path) = std::env::var_os("RUSTYAMP_SCREENSHOT") else { return };
-        if self.frames == 0 && self.started.elapsed() > Duration::from_secs(5) {
+        let delay = std::env::var("RUSTYAMP_SCREENSHOT_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(5.0);
+        if self.frames == 0 && self.started.elapsed() > Duration::from_secs_f64(delay) {
             self.frames = 1;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
         }
