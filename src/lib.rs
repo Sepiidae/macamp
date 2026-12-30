@@ -5,6 +5,7 @@
 //! through [`android_main`] in `android.rs`.
 
 pub mod audio;
+pub mod captions;
 pub mod control;
 pub mod core;
 pub mod dialog;

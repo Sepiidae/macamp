@@ -37,6 +37,12 @@ Tunnel, Radial Burst and Liquid Plasma shown), plus a mini spectrum or oscillosc
 - **Video**: MP4, MKV, MOV, AVI, WebM and more, decoded by ffmpeg and synced to the audio clock.
 - **Live TV**: auto-discovers HDHomeRun tuners on your LAN and shows a channel grid. One
   tuner per channel: the stream is teed to the audio and video decoders.
+- **Closed captions and subtitles**: press **CC** on the VIDEO tab. Live TV shows the broadcast's
+  CEA-608 captions (CC1/CC2: pop-on, roll-up and paint-on), read straight from the stream without
+  decoding the video again. Video files show text subtitle tracks inside the file (SRT, ASS,
+  mov_text, WebVTT, …) and `.srt`/`.vtt` files next to the video (`movie.srt`, `movie.en.vtt`).
+  Pick a track from the menu beside CC; the on/off choice is remembered. Picture-based subtitles
+  (Blu-ray PGS, DVD) and CEA-708-only captions aren't supported yet.
 - **Internet radio and streams**: add any `http(s)://` URL to the playlist.
 - **Network media**: the NETWORK tab finds DLNA/UPnP media servers on your LAN (NAS boxes,
   Plex, Jellyfin, Emby, MiniDLNA, Windows media sharing, TVs, HDHomeRun) with SSDP, browses

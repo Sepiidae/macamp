@@ -21,6 +21,8 @@ pub struct ProbeInfo {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// Subtitle streams, in order (ffmpeg `0:s:N`).
+    pub subtitles: Vec<crate::captions::subs::Embedded>,
 }
 
 fn parse_rate(s: &str) -> Option<f64> {
@@ -83,6 +85,17 @@ pub fn ffprobe(path: &Path) -> Option<ProbeInfo> {
                         .or_else(|| s["r_frame_rate"].as_str().and_then(parse_rate))
                         .filter(|f| *f > 1.0 && *f < 240.0)
                         .unwrap_or(25.0);
+                }
+                Some("subtitle") => {
+                    let tags = &s["tags"];
+                    info.subtitles.push(crate::captions::subs::Embedded {
+                        index: info.subtitles.len(),
+                        codec: s["codec_name"].as_str().unwrap_or("").to_string(),
+                        language: tag(tags, "language"),
+                        title: tag(tags, "title"),
+                        default: s["disposition"]["default"].as_i64() == Some(1),
+                        forced: s["disposition"]["forced"].as_i64() == Some(1),
+                    });
                 }
                 _ => {}
             }

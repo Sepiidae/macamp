@@ -988,6 +988,9 @@ impl App {
                             self.set_stage_full(ui.ctx(), true);
                         }
                     }
+                    if self.tab == Tab::Video {
+                        self.caption_controls(ui, core);
+                    }
                     if self.tab == Tab::Visualizer {
                         if led_button(ui, "AUTO", core.viz.auto_cycle, 50.0).on_hover_text("Cycle presets automatically").clicked() {
                             core.viz.auto_cycle = !core.viz.auto_cycle;
@@ -1118,11 +1121,15 @@ impl App {
                 }
             }
         }
+        let va = v.width as f32 / v.height as f32;
+        let ra = rect.width() / rect.height().max(1.0);
+        let size = if ra > va { vec2(rect.height() * va, rect.height()) } else { vec2(rect.width(), rect.width() / va) };
+        let img = Rect::from_center_size(rect.center(), size);
         if let Some(t) = &self.video_tex {
-            let va = v.width as f32 / v.height as f32;
-            let ra = rect.width() / rect.height().max(1.0);
-            let size = if ra > va { vec2(rect.height() * va, rect.height()) } else { vec2(rect.width(), rect.width() / va) };
-            p.image(t.id(), Rect::from_center_size(rect.center(), size), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        if let Some(text) = core.caption_text() {
+            draw_caption(&p, img, &text);
         }
         if resp.double_clicked() {
             let full = !self.stage_full;
@@ -1131,6 +1138,50 @@ impl App {
             core.pause();
         }
     }
+}
+
+impl App {
+    /// CC button (and a track picker when the video has several caption tracks).
+    fn caption_controls(&mut self, ui: &mut Ui, core: &mut Core) {
+        let tracks: Option<Vec<String>> = core.captions.as_ref().map(|c| c.tracks.iter().map(|t| t.label.clone()).collect());
+        let none = tracks.as_ref().is_some_and(|t| t.is_empty());
+        let hover = if none { "No captions or subtitles found for this video" } else { "Closed captions and subtitles" };
+        if led_button(ui, "CC", core.captions_on, 34.0).on_hover_text(hover).clicked() {
+            let on = !core.captions_on;
+            core.set_captions(on);
+            if on && none {
+                self.toast("No captions or subtitles found for this video");
+            }
+        }
+        let Some(tracks) = tracks.filter(|t| t.len() > 1 && core.captions_on && ui.available_width() > 150.0) else { return };
+        let current = core.captions.as_ref().and_then(|c| c.selected);
+        let mut pick = None;
+        egui::ComboBox::from_id_salt("caption_track")
+            .selected_text(current.and_then(|i| tracks.get(i)).map(String::as_str).unwrap_or("Captions"))
+            .width(120.0)
+            .show_ui(ui, |ui| {
+                for (i, label) in tracks.iter().enumerate() {
+                    if ui.selectable_label(current == Some(i), label).clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
+        if let Some(i) = pick {
+            core.select_caption_track(i);
+        }
+    }
+}
+
+/// Captions centred near the bottom of the picture, white on a dark box for contrast.
+fn draw_caption(p: &egui::Painter, img: Rect, text: &str) {
+    let size = (img.height() / 17.0).clamp(14.0, 40.0);
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(size), Color32::WHITE, img.width() * 0.9);
+    job.halign = egui::Align::Center;
+    let galley = p.layout_job(job);
+    let anchor = pos2(img.center().x, img.bottom() - img.height() * 0.06 - galley.rect.height());
+    let bg = galley.rect.translate(anchor.to_vec2()).expand2(vec2(size * 0.45, size * 0.15));
+    p.rect_filled(bg, 4.0, Color32::from_black_alpha(200));
+    p.galley(anchor, galley, Color32::WHITE);
 }
 
 impl eframe::App for App {

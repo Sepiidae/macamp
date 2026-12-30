@@ -84,8 +84,10 @@ fn tools() -> Vec<Value> {
             json!({"seconds": {"type": "number"}, "percent": {"type": "number", "minimum": 0, "maximum": 100}, "relative": {"type": "boolean", "description": "Treat 'seconds' as an offset from the current position"}}), &[]),
         tool("player_volume", "Set volume (0-100) and/or balance (-100 left .. 100 right).",
             json!({"volume": {"type": "number", "minimum": 0, "maximum": 100}, "balance": {"type": "number", "minimum": -100, "maximum": 100}}), &[]),
-        tool("player_mode", "Set shuffle and/or repeat mode.",
-            json!({"shuffle": {"type": "boolean"}, "repeat": {"type": "string", "enum": ["off", "all", "one"]}}), &[]),
+        tool("player_mode", "Set shuffle and/or repeat mode, and closed captions/subtitles for video and live TV.",
+            json!({"shuffle": {"type": "boolean"}, "repeat": {"type": "string", "enum": ["off", "all", "one"]},
+                   "captions": {"type": "boolean", "description": "Show closed captions or subtitles"},
+                   "caption_track": {"type": "string", "description": "Caption track label from player_status captions.tracks (e.g. CC1, en (SRT file)); turns captions on"}}), &[]),
         tool("equalizer", "Get or change the 10-band equalizer (60,170,310,600,1k,3k,6k,12k,14k,16k Hz). Call with no arguments to read it.",
             json!({
                 "enabled": {"type": "boolean"},

@@ -22,6 +22,10 @@ what doesn't yet, and how to tell us about barriers.
   of a pixel-art skin (☰ → Skins…).
 - **The web remote and the MCP server** let you control playback from another device, a browser,
   or an AI assistant, which can help if the main window is hard to use.
+- **Closed captions and subtitles:** press **CC** on the VIDEO tab. Live TV shows the broadcast's
+  CEA-608 captions; video files show text subtitle tracks and `.srt`/`.vtt` files saved next to
+  them. Captions are white text on a dark box, sized to the picture, and the on/off choice is
+  remembered. Assistants can switch them with the MCP `player_mode` tool (`captions`).
 - **Android:** the layout adapts to small screens and system bars, and one tap opens or plays an
   item.
 
@@ -37,7 +41,9 @@ what doesn't yet, and how to tell us about barriers.
   native look if they are hard to read.
 - **Motion and flashing:** visualizations can contain fast motion and flashing colours. If that's
   a problem for you, stay off the VIZ tab and don't use fullscreen visuals.
-- Live TV and video play subtitles or captions only if they are burned into the picture.
+- **Captions:** CEA-708-only captions, picture-based subtitles (Blu-ray PGS, DVD) and caption
+  styling options (size, colour, position) aren't supported yet. Subtitle tracks inside files on
+  network media servers aren't read, because that would mean downloading the whole file.
 
 ## Reporting a barrier
 
