@@ -1,31 +1,31 @@
 {
-  "version": "0.3.0",
-  "notes": "**Full Changelog**: https://github.com/Sepiidae/rustyamp/compare/v0.2.0...v0.3.0\n",
-  "pub_date": "2026-12-28T22:56:12Z",
+  "version": "0.4.0",
+  "notes": "## What's Changed\n* Start live TV audio as its first frames arrive by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/3\n* Add CI for pull requests (for branch protection) by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/5\n* Discover and play media shared on the local network by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/7\n* Release 0.4.0 by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/9\n\n## New Contributors\n* @Sepiidae made their first contribution in https://github.com/Sepiidae/rustyamp/pull/3\n\n**Full Changelog**: https://github.com/Sepiidae/rustyamp/compare/v0.3.0...v0.4.0\n",
+  "pub_date": "2026-12-30T04:33:59Z",
   "platforms": {
     "windows-x86_64-msi": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-windows-x86_64.msi",
-      "sha256": "f3c176a061f2f3f6ac67db2cda1496ff45fa52886dc80b78e9c07f8c8d438e66"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-windows-x86_64.msi",
+      "sha256": "eada9adbf8807a32e75783bdde43f45cc145882a36caeb6bccf7a857a229f4ac"
     },
     "macos-aarch64-dmg": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-macos-arm64.dmg",
-      "sha256": "57d519666e5d54db3ae57efd7f07fe331a0012ebde28927da71805c439770278"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-macos-arm64.dmg",
+      "sha256": "7a59f8981d33fef08e0266f31eb0e03f31d80ebca315ee671ee781837c5ab0bb"
     },
     "macos-x86_64-dmg": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-macos-x86_64.dmg",
-      "sha256": "27ae837e6bc980bb643f4d7813df208ab91109299a56558c3c6237301b27755e"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-macos-x86_64.dmg",
+      "sha256": "608d35f68df1eef74c554d4d70c217a5fcc539dfa63f7cee3fcb88042ff8b631"
     },
     "linux-x86_64-deb": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-linux-x86_64.deb",
-      "sha256": "3e6d49d6f3c8a16eee8e05e1f932832be5e2171e1b7f860f056be389ae9c3d68"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-linux-x86_64.deb",
+      "sha256": "470dd3a9bb44b2403eb26165a1e60b81ea3a11fff6515f4c16c99ec57cb3d2b3"
     },
     "linux-x86_64-rpm": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-el9-x86_64.rpm",
-      "sha256": "dac02128c22324f115de6b02669072df57b7ccb38560e6061ae103ebd55aa16c"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-el9-x86_64.rpm",
+      "sha256": "3da3a73638f0db81247d5849a3d25b65d8103a1155fa8636c6d7d2299acf4a1f"
     },
     "linux-x86_64-tar": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.3.0/rustyamp-linux-x86_64.tar.gz",
-      "sha256": "3b8d2bf2c114fae5f594f3abe13542cae1dba8b4b18e6c5dea8c26c91b3d54e3"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.4.0/rustyamp-linux-x86_64.tar.gz",
+      "sha256": "82f305cdc769f61e5b0825f7f2c4abaaa815a723bc313ce03acbfee04003dc51"
     }
   }
 }
