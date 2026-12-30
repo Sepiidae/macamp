@@ -37,6 +37,7 @@ pub enum Tab {
     Video,
     Library,
     Tv,
+    Network,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -250,6 +251,22 @@ impl Core {
         self.play_index(idx);
     }
 
+    /// Queue items from a network media server; optionally replace the queue and/or start playing
+    /// the first of them. Returns how many were added.
+    pub fn add_entries(&mut self, entries: Vec<Entry>, replace: bool, play: bool) -> usize {
+        if replace {
+            self.clear();
+        }
+        let start = self.playlist.len();
+        let n = entries.len();
+        self.playlist.extend(entries);
+        self.playlist_gen += 1;
+        if play && n > 0 {
+            self.play_index(start);
+        }
+        n
+    }
+
     pub fn current_is_stream(&self) -> bool {
         self.current
             .and_then(|c| self.playlist.get(c))
@@ -358,15 +375,16 @@ impl Core {
             return;
         }
         if is_video {
-            if let Some(p) = crate::probe::ffprobe(&path) {
-                self.video = VideoPlayer::start(&path, &p, 0.0, self.engine.shared.clone());
+            let target = crate::dlna::target(&path);
+            if let Some(p) = crate::probe::ffprobe(&target) {
+                self.video = VideoPlayer::start(&target, &p, 0.0, self.engine.shared.clone());
                 if self.video.is_some() {
                     self.ui_tab_request = Some(Tab::Video);
                 }
                 self.current_probe = Some(p);
             }
         }
-        if let Some(lib) = &self.lib {
+        if let Some(lib) = self.lib.as_ref().filter(|_| !crate::dlna::is_remote(&path)) {
             lib.record_play(&path);
         }
     }
@@ -495,7 +513,7 @@ impl Core {
         self.engine.seek(secs);
         if self.video.is_some() {
             if let (Some(c), Some(p)) = (self.current, self.current_probe.clone()) {
-                let path = self.playlist[c].path.clone();
+                let path = crate::dlna::target(&self.playlist[c].path);
                 self.video = VideoPlayer::start(&path, &p, secs, self.engine.shared.clone());
             }
         }
@@ -743,6 +761,7 @@ impl Core {
                     Some("video") => Tab::Video,
                     Some("library") => Tab::Library,
                     Some("tv") => Tab::Tv,
+                    Some("network") => Tab::Network,
                     _ => Tab::Visualizer,
                 });
             }
@@ -792,6 +811,18 @@ impl Core {
             "queue_clear" => self.clear(),
             "queue_shuffle" => self.shuffle_list(),
             "queue_sort" => self.sort_list(&s("by").unwrap_or_else(|| "artist".into())),
+            "net_add" => {
+                let entries: Vec<Entry> = args
+                    .get("items")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|i| serde_json::from_value::<crate::dlna::Item>(i.clone()).ok()).filter_map(|i| i.entry()).collect())
+                    .unwrap_or_default();
+                if entries.is_empty() {
+                    return Err(anyhow!("no playable items"));
+                }
+                let n = self.add_entries(entries, b("replace").unwrap_or(false), b("play").unwrap_or(true));
+                return Ok(json!({"added": n, "queue_length": self.playlist.len()}));
+            }
             "play_url" => {
                 let url = s("url").ok_or_else(|| anyhow!("missing url"))?;
                 self.play_url(&url, &s("title").unwrap_or_default(), b("video").unwrap_or(false));

@@ -45,13 +45,13 @@ impl Channel {
 
 // ---- minimal HTTP/1.0 client (LAN devices only) ----------------------------------------------
 
-struct Url {
-    host: String,
-    port: u16,
-    path: String,
+pub(crate) struct Url {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
 }
 
-fn parse_url(url: &str) -> Result<Url> {
+pub(crate) fn parse_url(url: &str) -> Result<Url> {
     let rest = url.strip_prefix("http://").ok_or_else(|| anyhow!("only http:// URLs are supported: {url}"))?;
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -66,7 +66,7 @@ fn parse_url(url: &str) -> Result<Url> {
 
 /// Name lookups are cached: `.local` (mDNS) names can take ~5 s per lookup on macOS when the
 /// IPv6 query times out, which would otherwise delay every channel change.
-fn resolve(host: &str, port: u16) -> Result<SocketAddr> {
+pub(crate) fn resolve(host: &str, port: u16) -> Result<SocketAddr> {
     static CACHE: OnceLock<Mutex<HashMap<String, std::net::IpAddr>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {

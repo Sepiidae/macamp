@@ -101,7 +101,7 @@ fn tools() -> Vec<Value> {
                 "mini_mode": {"type": "string", "enum": ["spectrum", "oscilloscope", "off"]},
             }), &[]),
         tool("player_show", "Bring a view to the front in the player window.",
-            json!({"tab": {"type": "string", "enum": ["visualizer", "video", "library", "tv"]}}), &["tab"]),
+            json!({"tab": {"type": "string", "enum": ["visualizer", "video", "library", "tv", "network"]}}), &["tab"]),
         // ---- queue ----
         tool("queue_get", "List the play queue (current playlist).",
             json!({"offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 2000}}), &[]),
@@ -161,6 +161,12 @@ fn tools() -> Vec<Value> {
             json!({"query": {"type": "string", "description": "Filter by name or number prefix"}, "favorites": {"type": "boolean"}, "hd": {"type": "boolean"}}), &[]),
         tool("tv_watch", "Tune to a live TV channel in the player (by number like '5.1' or by name).",
             json!({"channel": {"type": "string"}}), &["channel"]),
+        tool("net_discover", "Search the local network for media shared by other devices: DLNA/UPnP media servers (NAS, Plex, Jellyfin, TVs) and SMB/NFS/AFP file shares announced over Bonjour.",
+            json!({}), &[]),
+        tool("net_browse", "List a folder on a DLNA/UPnP media server. Returns sub-folders and media items with their ids.",
+            json!({"server": {"type": "string", "description": "Server name (or part of it) or id from net_discover"}, "id": {"type": "string", "description": "Folder id; omit for the server's top level", "default": "0"}, "query": {"type": "string", "description": "Only entries whose title, artist or album contains this"}, "limit": {"type": "integer", "default": 500}}), &["server"]),
+        tool("net_play", "Play or queue a media server item or a whole folder (with its sub-folders) in the player.",
+            json!({"server": {"type": "string"}, "id": {"type": "string", "description": "Item or folder id from net_browse"}, "replace": {"type": "boolean", "default": false, "description": "Replace the queue"}, "play": {"type": "boolean", "default": true, "description": "Start playing the first item"}}), &["server", "id"]),
         tool("stream_play", "Play a network audio stream URL (internet radio, Icecast/Shoutcast, HLS) in the player.",
             json!({"url": {"type": "string"}, "title": {"type": "string"}, "video": {"type": "boolean", "description": "true if the stream has video"}}), &["url"]),
         tool("web_remote", "Turn the LAN web remote/streaming server on or off, or get its URL (with access key) to open on a phone or TV.",
@@ -581,6 +587,37 @@ impl Server {
                 let c = crate::tv::find_channel(&chans, q).ok_or_else(|| anyhow!("no channel matching '{q}'"))?.clone();
                 player("play_url", json!({"url": c.url, "title": c.title(), "video": true}))?;
                 Ok(json!({"watching": {"number": c.number, "name": c.name}}))
+            }
+            "net_discover" => {
+                let (servers, shares) = std::thread::scope(|sc| {
+                    let a = sc.spawn(|| crate::dlna::discover(std::time::Duration::from_millis(2500)));
+                    let b = sc.spawn(|| crate::dlna::discover_shares(std::time::Duration::from_millis(2500)));
+                    (a.join().unwrap_or_default(), b.join().unwrap_or_default())
+                });
+                Ok(json!({
+                    "media_servers": servers.iter().map(|s| json!({"name": s.name, "id": s.id, "manufacturer": s.manufacturer, "model": s.model})).collect::<Vec<_>>(),
+                    "file_shares": shares,
+                    "note": "Browse media servers with net_browse. File shares must be mounted by the OS before their folders can be added with library_folders or library_scan."
+                }))
+            }
+            "net_browse" => {
+                let server = crate::dlna::find_server(args["server"].as_str().ok_or_else(|| anyhow!("missing server"))?)?;
+                let id = args["id"].as_str().unwrap_or("0");
+                let limit = args["limit"].as_u64().unwrap_or(500).clamp(1, 5000) as usize;
+                let q = args["query"].as_str().unwrap_or("").to_lowercase();
+                let items: Vec<_> = crate::dlna::browse(&server, id, 5000)?
+                    .into_iter()
+                    .filter(|i| q.is_empty() || [&i.title, &i.artist, &i.album].iter().any(|t| t.to_lowercase().contains(&q)))
+                    .take(limit)
+                    .collect();
+                Ok(json!({"server": server.name, "folder": id, "count": items.len(), "entries": items}))
+            }
+            "net_play" => {
+                let server = crate::dlna::find_server(args["server"].as_str().ok_or_else(|| anyhow!("missing server"))?)?;
+                let id = args["id"].as_str().ok_or_else(|| anyhow!("missing id"))?;
+                let obj = crate::dlna::metadata(&server, id)?;
+                let items = if obj.kind == crate::dlna::Kind::Folder { crate::dlna::collect(&server, id, 4, 5000)? } else { vec![obj] };
+                player("net_add", json!({"items": items, "replace": args["replace"].as_bool().unwrap_or(false), "play": args["play"].as_bool().unwrap_or(true)}))
             }
             "stream_play" => player("play_url", args.clone()),
             "web_remote" => player("remote", args.clone()),

@@ -86,12 +86,21 @@ pub fn open_source(path: &Path, out_rate: u32, video: bool) -> Result<(Box<dyn S
         };
         return Ok((Box::new(src), info));
     }
-    if !path.exists() {
+    // Items from network media servers: on-demand HTTP files, decoded (and seeked) by ffmpeg.
+    let remote = crate::dlna::is_remote(path);
+    if !remote && !path.exists() {
         return Err(anyhow!("file not found: {}", path.display()));
     }
-    if crate::util::is_video_path(path) {
-        let probe = crate::probe::ffprobe(path)
-            .ok_or_else(|| anyhow!("video playback needs ffmpeg/ffprobe on PATH"))?;
+    if remote || crate::util::is_video_path(path) {
+        let target = crate::dlna::target(path);
+        let path = target.as_path();
+        let probe = crate::probe::ffprobe(path).ok_or_else(|| {
+            if remote {
+                anyhow!("can't open {} (is ffmpeg installed and the server reachable?)", path.display())
+            } else {
+                anyhow!("video playback needs ffmpeg/ffprobe on PATH")
+            }
+        })?;
         let mut info = TrackInfo {
             duration: probe.duration,
             sample_rate: probe.sample_rate.unwrap_or(out_rate),
