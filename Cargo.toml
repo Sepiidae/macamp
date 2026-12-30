@@ -44,9 +44,14 @@ if-addrs = "0.16.0"
 eframe = "0.32"
 rfd = "0.15"
 
-# Android: NativeActivity (no Java code). AccessKit needs GameActivity, so it's left out here.
+# Android: NativeActivity (no Java code). AccessKit (TalkBack) works through accesskit_winit's
+# Android adapter, patched in vendor/accesskit_winit to attach to NativeActivity's view.
 [target.'cfg(target_os = "android")'.dependencies]
-eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+# eframe's own "android-native-activity" feature only forwards to egui-winit, but it also refuses
+# to combine with "accesskit", so the NativeActivity feature is enabled on egui-winit directly.
+eframe = { version = "0.32", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+egui-winit = { version = "0.32", default-features = false, features = ["android-native-activity"] }
+accesskit_winit = { version = "0.27", default-features = false, features = ["accesskit_android", "rwh_06"] }
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = "0.15"
 log = "0.4"
@@ -109,3 +114,7 @@ macamp = "< 0.3.0"
 
 [package.metadata.generate-rpm.provides]
 macamp = "*"
+
+# accesskit_winit with NativeActivity support on Android (see vendor/accesskit_winit/PATCHED.md).
+[patch.crates-io]
+accesskit_winit = { path = "vendor/accesskit_winit" }
