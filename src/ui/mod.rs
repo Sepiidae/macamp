@@ -927,19 +927,22 @@ impl App {
         if !self.stage_full {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if tab_button(ui, "VISUALIZER", self.tab == Tab::Visualizer).clicked() { self.tab = Tab::Visualizer; }
+                // Narrow windows (phones, classic skins at large scale): short tab names.
+                let short = ui.available_width() < 760.0;
+                let name = |long: &'static str, brief: &'static str| if short { brief } else { long };
+                if tab_button(ui, name("VISUALIZER", "VIZ"), self.tab == Tab::Visualizer).clicked() { self.tab = Tab::Visualizer; }
                 // Video and live TV decode with the ffmpeg program (bundled in the Android APK;
                 // hide the tabs if it's missing there).
                 let ffmpeg_tabs = !cfg!(target_os = "android") || crate::util::ffmpeg().is_some();
-                if ffmpeg_tabs && tab_button(ui, "VIDEO", self.tab == Tab::Video).clicked() { self.tab = Tab::Video; }
-                if tab_button(ui, "LIBRARY", self.tab == Tab::Library).clicked() {
+                if ffmpeg_tabs && tab_button(ui, name("VIDEO", "VIDEO"), self.tab == Tab::Video).clicked() { self.tab = Tab::Video; }
+                if tab_button(ui, name("LIBRARY", "LIB"), self.tab == Tab::Library).clicked() {
                     self.tab = Tab::Library;
                     self.libv.dirty = true;
                 }
-                if ffmpeg_tabs && tab_button(ui, "LIVE TV", self.tab == Tab::Tv).clicked() {
+                if ffmpeg_tabs && tab_button(ui, name("LIVE TV", "TV"), self.tab == Tab::Tv).clicked() {
                     self.tab = Tab::Tv;
                 }
-                if tab_button(ui, "NETWORK", self.tab == Tab::Network).on_hover_text("Media servers and shares on your network (DLNA/UPnP, SMB, NFS)").clicked() {
+                if tab_button(ui, name("NETWORK", "NET"), self.tab == Tab::Network).on_hover_text("Media servers and shares on your network (DLNA/UPnP, SMB, NFS)").clicked() {
                     self.tab = Tab::Network;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1176,7 +1179,7 @@ impl eframe::App for App {
         }
 
         if !self.stage_full && self.classic.is_some() {
-            let s = self.classic_scale(ctx.screen_rect().height() - 12.0);
+            let s = self.classic_scale(ctx.screen_rect().height() - 12.0, ctx.screen_rect().width());
             egui::SidePanel::left("left_classic")
                 .exact_width(275.0 * s + 12.0)
                 .resizable(false)
