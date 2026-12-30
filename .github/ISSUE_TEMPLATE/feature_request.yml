@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an improvement or a new feature
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The problem you're trying to solve, or what you'd like RustyAmp to do.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Your idea for a solution. Mock-ups and examples welcome.
+  - type: textarea
+    id: done
+    attributes:
+      label: How will we know it's done?
+      description: What you'd be able to do once this exists.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platforms
+      multiple: true
+      options:
+        - All
+        - macOS
+        - Windows
+        - Linux
+        - Android
+        - Web remote
