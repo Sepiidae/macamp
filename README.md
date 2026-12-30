@@ -56,6 +56,9 @@ Tunnel, Radial Burst and Liquid Plasma shown), plus a mini spectrum or oscillosc
     Kaleidoscope, Starfield Beat, Radial Burst, Liquid Plasma, Vortex Scope, Classic Analyzer.
     They use per-pixel feedback warping, beat detection and bass/mid/treble reactivity.
     Auto-cycle, fullscreen, keyboard switching.
+  - **Photosensitivity:** visualizations can flash. ☰ → *Reduce motion and flashing* (on
+    automatically when your system's reduce-motion setting is on) slows them and smooths out
+    flashes; ☰ → *Visuals off* shows a still screen instead.
 - **Classic skins**: loads Winamp 2.x `.wsz` skins (main window, equalizer, playlist, visualizer
   colours). Four original skins are built in; install more from a file, a URL or by drag-and-drop.
 - **Equalizer**: 10 bands plus preamp, 13 presets, live response curve.

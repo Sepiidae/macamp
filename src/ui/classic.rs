@@ -252,7 +252,7 @@ impl App {
         }
 
         // visualizer
-        self.classic_vis(&p, sk, v, core.viz.mini_mode, dt);
+        self.classic_vis(&p, sk, v, core.viz.mini_mode(), dt);
         if Self::hit(ui, v, lm::AT_VIS, "vis").on_hover_text("Click to change display").clicked() {
             core.viz.mini_mode = (core.viz.mini_mode + 1) % 3;
         }

@@ -41,6 +41,7 @@ pub enum Tab {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VizSettings {
     /// 0 = spectrum, 1 = oscilloscope, 2 = off
     pub mini_mode: u8,
@@ -49,11 +50,28 @@ pub struct VizSettings {
     pub cycle_secs: f32,
     #[serde(skip)]
     pub preset_gen: u64,
+    /// Reduce motion and flashing: None follows the operating system's setting.
+    #[serde(default)]
+    pub reduce_motion: Option<bool>,
+    /// Show a still screen instead of the visualizer.
+    #[serde(default)]
+    pub visuals_off: bool,
+}
+
+impl VizSettings {
+    /// The small player-window display mode; "Visuals off" blanks it too.
+    pub fn mini_mode(&self) -> u8 {
+        if self.visuals_off { 2 } else { self.mini_mode }
+    }
+
+    pub fn calm(&self) -> bool {
+        self.reduce_motion.unwrap_or_else(crate::system_reduce_motion)
+    }
 }
 
 impl Default for VizSettings {
     fn default() -> Self {
-        VizSettings { mini_mode: 0, stage_preset: 0, auto_cycle: true, cycle_secs: 25.0, preset_gen: 0 }
+        VizSettings { mini_mode: 0, stage_preset: 0, auto_cycle: true, cycle_secs: 25.0, preset_gen: 0, reduce_motion: None, visuals_off: false }
     }
 }
 
