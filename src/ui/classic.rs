@@ -21,6 +21,37 @@ pub struct ClassicSkin {
     pl_sel: Color32,
 }
 
+/// WCAG relative luminance.
+fn luminance(c: Color32) -> f32 {
+    let lin = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+}
+
+/// WCAG contrast ratio, 1..21.
+pub(super) fn contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `fg`, moved toward white or black (whichever side of `bg` has more room) just far enough to
+/// reach 4.5:1 against `bg`.
+pub(super) fn readable(fg: Color32, bg: Color32) -> Color32 {
+    if contrast(fg, bg) >= 4.5 {
+        return fg;
+    }
+    let to = if contrast(Color32::WHITE, bg) >= contrast(Color32::BLACK, bg) { Color32::WHITE } else { Color32::BLACK };
+    for k in 1..=20 {
+        let c = fg.lerp_to_gamma(to, k as f32 / 20.0);
+        if contrast(c, bg) >= 4.5 {
+            return c;
+        }
+    }
+    to
+}
+
 fn c3(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
@@ -185,6 +216,13 @@ impl App {
             }
         }
         ui.separator();
+        if ui
+            .checkbox(&mut core.classic_readable, "Readable text")
+            .on_hover_text("Show the song title in the regular font, and raise the skin's text colours to at least 4.5:1 contrast")
+            .changed()
+        {
+            core.save_settings();
+        }
         if ui.button("Skins…").clicked() {
             self.show_skins = true;
             ui.close();
@@ -271,7 +309,26 @@ impl App {
         };
         let mr = lm::AT_MARQUEE;
         let text_w = title.chars().count() as f32 * 5.0;
-        if text_w > mr.2 as f32 {
+        if core.classic_readable {
+            // Regular font on the skin's playlist colours (contrast-checked), over the display.
+            let box_r = v.rect(R(mr.0 - 1, mr.1 - 3, mr.2 + 2, 12));
+            let col = readable(sk.pl_normal, sk.pl_bg);
+            p.rect_filled(box_r, 0.0, sk.pl_bg);
+            let clip = p.with_clip_rect(box_r);
+            let font = FontId::proportional(9.0 * v.s);
+            let g = p.layout_no_wrap(title.clone(), font.clone(), col);
+            let gw = g.size().x;
+            if gw > box_r.width() - 2.0 {
+                let gap = 30.0 * v.s;
+                self.marquee = (self.marquee + dt * 28.0 * v.s) % (gw + gap);
+                for dx in [0.0, gw + gap] {
+                    clip.text(pos2(box_r.left() + 1.0 - self.marquee + dx, box_r.center().y), Align2::LEFT_CENTER, &title, font.clone(), col);
+                }
+            } else {
+                self.marquee = 0.0;
+                clip.galley(pos2(box_r.left() + 1.0, box_r.center().y - g.size().y / 2.0), g, col);
+            }
+        } else if text_w > mr.2 as f32 {
             let looped = format!("{title}  ***  ");
             let lw = looped.chars().count() as f32 * 5.0;
             self.marquee = (self.marquee + dt * 28.0) % lw;
@@ -611,8 +668,10 @@ impl App {
         let list = R(12, 20, w - 32, h - 58);
         let lr = v.rect(list);
         p.rect_filled(lr, 0.0, sk.pl_bg);
-        let row_h = lpl::ROW_H;
-        let visible = (list.3 / row_h).max(1) as usize;
+        // Rows grow with the text size setting.
+        let ts = core.text_scale.max(1.0);
+        let row_h = lpl::ROW_H as f32 * ts;
+        let visible = ((list.3 as f32 / row_h).floor() as usize).max(1);
         let n = core.playlist.len();
         let max_top = n.saturating_sub(visible);
         if core.current != self.last_current {
@@ -629,22 +688,32 @@ impl App {
         if lresp.hovered() {
             let dy = ui.input(|i| i.smooth_scroll_delta.y);
             if dy != 0.0 {
-                self.cl_pl_scroll -= dy / (row_h as f32 * v.s);
+                self.cl_pl_scroll -= dy / (row_h * v.s);
                 let steps = self.cl_pl_scroll.trunc();
                 self.cl_pl_scroll -= steps;
                 self.cl_pl_top = (self.cl_pl_top as i64 + steps as i64).clamp(0, max_top as i64) as usize;
             }
         }
         self.cl_pl_top = self.cl_pl_top.min(max_top);
-        let font = FontId::proportional(9.5 * v.s);
+        let font = FontId::proportional(9.5 * v.s * ts);
         let clip = p.with_clip_rect(lr);
+        let (normal, current) = if core.classic_readable {
+            // Must read on both the list background and the selection.
+            let pick = |c: Color32| {
+                let c = readable(c, sk.pl_bg);
+                if contrast(c, sk.pl_sel) >= 4.5 { c } else { readable(c, sk.pl_sel) }
+            };
+            (pick(sk.pl_normal), pick(sk.pl_current))
+        } else {
+            (sk.pl_normal, sk.pl_current)
+        };
         for (k, i) in (self.cl_pl_top..n.min(self.cl_pl_top + visible + 1)).enumerate() {
             let e = &core.playlist[i];
-            let rr = Rect::from_min_size(lr.min + vec2(0.0, k as f32 * row_h as f32 * v.s), vec2(lr.width(), row_h as f32 * v.s));
+            let rr = Rect::from_min_size(lr.min + vec2(0.0, k as f32 * row_h * v.s), vec2(lr.width(), row_h * v.s));
             if self.pl_sel.contains(&i) {
                 clip.rect_filled(rr, 0.0, sk.pl_sel);
             }
-            let col = if Some(i) == core.current { sk.pl_current } else { sk.pl_normal };
+            let col = if Some(i) == core.current { current } else { normal };
             let dur = e.duration.map(fmt_time).unwrap_or_default();
             let dr = clip.text(pos2(rr.right() - 3.0 * v.s, rr.center().y), Align2::RIGHT_CENTER, &dur, font.clone(), col);
             clip.with_clip_rect(Rect::from_x_y_ranges(rr.left()..=dr.left() - 4.0 * v.s, rr.y_range()).intersect(lr)).text(
@@ -657,7 +726,7 @@ impl App {
         }
         let row_at = |pp: Pos2| -> Option<usize> {
             let (_, sy) = v.to_skin(pp);
-            let k = ((sy - list.1 as f32) / row_h as f32).floor();
+            let k = ((sy - list.1 as f32) / row_h).floor();
             let i = self.cl_pl_top + k.max(0.0) as usize;
             (k >= 0.0 && i < n).then_some(i)
         };
@@ -756,5 +825,29 @@ impl App {
         let info = format!("{}/{}", n, fmt_time(total));
         let ix = w - 150 + 8;
         sk.text(&p, v, ix as f32, by + 10, &info, R(ix, by + 10, 80, 6));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contrast_matches_wcag() {
+        assert!((contrast(Color32::WHITE, Color32::BLACK) - 21.0).abs() < 0.01);
+        assert!((contrast(Color32::from_rgb(0x77, 0x77, 0x77), Color32::WHITE) - 4.48).abs() < 0.02);
+    }
+
+    #[test]
+    fn readable_reaches_4_5() {
+        for (fg, bg) in [
+            (Color32::from_rgb(0x30, 0x30, 0x60), Color32::from_rgb(0x10, 0x10, 0x20)),
+            (Color32::from_rgb(0xc0, 0xd0, 0xc0), Color32::from_rgb(0xe0, 0xf0, 0xe0)),
+            (Color32::from_rgb(0x80, 0x80, 0x80), Color32::from_rgb(0x70, 0x70, 0x70)),
+        ] {
+            assert!(contrast(readable(fg, bg), bg) >= 4.5, "{fg:?} on {bg:?}");
+        }
+        let ok = Color32::from_rgb(0x00, 0xff, 0x00);
+        assert_eq!(readable(ok, Color32::BLACK), ok);
     }
 }

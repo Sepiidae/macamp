@@ -93,6 +93,8 @@ struct Settings {
     captions: bool,
     #[serde(default)]
     text_scale: Option<f32>,
+    #[serde(default)]
+    classic_readable: bool,
 }
 
 /// The startup clip (scripts/make_intro.sh), played once on first launch like a certain
@@ -139,6 +141,8 @@ pub struct Core {
     pub captions: Option<crate::captions::Captions>,
     /// Interface size (1.0 = normal), saved.
     pub text_scale: f32,
+    /// Classic skins: regular font for the title display and text colours raised to 4.5:1.
+    pub classic_readable: bool,
     rng: Rng,
     history: Vec<usize>,
     fail_streak: usize,
@@ -174,6 +178,7 @@ impl Core {
             captions_on: false,
             captions: None,
             text_scale: 1.0,
+            classic_readable: false,
             rng: Rng::new(),
             history: Vec::new(),
             fail_streak: 0,
@@ -208,6 +213,7 @@ impl Core {
         self.intro_played = s.intro_played;
         self.captions_on = s.captions;
         self.text_scale = s.text_scale.unwrap_or(1.0).clamp(TEXT_SCALE_MIN, TEXT_SCALE_MAX);
+        self.classic_readable = s.classic_readable;
         if let Some(p) = s.playlist {
             self.playlist = p;
             self.current = s.current.filter(|c| *c < self.playlist.len());
@@ -228,6 +234,7 @@ impl Core {
             intro_played: self.intro_played,
             captions: self.captions_on,
             text_scale: Some(self.text_scale),
+            classic_readable: self.classic_readable,
         };
         if let Ok(text) = serde_json::to_string_pretty(&s) {
             let tmp = Self::settings_path().with_extension("json.tmp");

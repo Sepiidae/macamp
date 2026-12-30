@@ -23,6 +23,11 @@ what doesn't yet, and how to tell us about barriers.
   scrolls; a bigger window helps at 200%.
 - **The native look** uses high-contrast text on dark backgrounds, and you can choose it instead
   of a pixel-art skin (☰ → Skins…).
+- **Classic skins:** the four bundled skins meet 4.5:1 contrast for active text (checked by
+  `cargo run --example gen_skins -- --contrast`, which also runs on every regeneration). Right-click
+  (long-press on Android) a skin window → **Readable text** shows the song title in the regular font and raises the playlist and
+  title colours of any skin to at least 4.5:1. The classic playlist uses the regular font and its
+  rows grow with the text size.
 - **The web remote and the MCP server** let you control playback from another device, a browser,
   or an AI assistant, which can help if the main window is hard to use.
 - **Closed captions and subtitles:** press **CC** on the VIDEO tab. Live TV shows the broadcast's
@@ -45,8 +50,9 @@ what doesn't yet, and how to tell us about barriers.
   pixel-art skins, sliders and the visualizer) aren't fully described to screen readers yet. The
   Android build has no screen-reader support (TalkBack) at the moment.
 - **Keyboard focus:** moving focus between panels and list rows with the keyboard is limited.
-- **Classic skins** use small pixel fonts and fixed colours that may have low contrast. Use the
-  native look if they are hard to read.
+- **Classic skins:** the pixel-art buttons, EQ labels and kbps/kHz fields keep the skin's own small
+  bitmap font, and a third-party skin's artwork can still have low contrast. Use the native look
+  if they are hard to read.
 - **Captions:** CEA-708-only captions, picture-based subtitles (Blu-ray PGS, DVD) and caption
   styling options (size, colour, position) aren't supported yet. Subtitle tracks inside files on
   network media servers aren't read, because that would mean downloading the whole file.
