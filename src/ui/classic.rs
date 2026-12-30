@@ -135,15 +135,20 @@ impl App {
     }
 
     /// Pick the largest of 2x / 1.5x / 1x at which the visible windows fit.
-    pub(super) fn classic_scale(&self, avail_h: f32) -> f32 {
+    /// Largest skin scale that fits the height and leaves most of the width (≥ 58%) for the
+    /// views next to it, which matters on phones.
+    pub(super) fn classic_scale(&self, avail_h: f32, screen_w: f32) -> f32 {
         let need = 116.0 + if self.show_eq { 116.0 } else { 0.0 } + if self.show_pl { 90.0 } else { 0.0 };
-        [2.0, 1.5, 1.0].into_iter().find(|s| need * s <= avail_h).unwrap_or(1.0)
+        [2.0, 1.75, 1.5, 1.25, 1.0]
+            .into_iter()
+            .find(|s| need * s <= avail_h && 275.0 * s + 12.0 <= screen_w * 0.42)
+            .unwrap_or(1.0)
     }
 
     pub(super) fn classic_panel(&mut self, ui: &mut Ui, core: &mut Core, dt: f32) {
         let Some(sk) = self.classic.take() else { return };
         let full = ui.available_rect_before_wrap();
-        let s = self.classic_scale(full.height());
+        let s = self.classic_scale(full.height(), ui.ctx().screen_rect().width());
         let mut y = full.top();
         let x = full.left();
         let mv = View { origin: pos2(x, y), s };

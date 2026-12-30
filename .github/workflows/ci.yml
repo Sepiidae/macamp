@@ -38,14 +38,30 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+  android:
+    name: Build android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk
+      - name: Build librustyamp.so
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" cargo ndk -t arm64-v8a -P 26 -- rustc --locked --lib --crate-type cdylib
+
   passed:
     name: CI passed
-    needs: test
+    needs: [test, android]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All platforms passed
         run: |
-          if [ "${{ needs.test.result }}" != "success" ]; then
-            echo "::error::a platform failed: ${{ needs.test.result }}"; exit 1
+          if [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.android.result }}" != "success" ]; then
+            echo "::error::a platform failed: test=${{ needs.test.result }} android=${{ needs.android.result }}"; exit 1
           fi

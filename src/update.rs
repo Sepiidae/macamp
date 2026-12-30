@@ -123,7 +123,9 @@ pub fn is_newer(a: &str, b: &str) -> bool {
 /// How this copy was installed, as a manifest platform key.
 pub fn platform_key() -> String {
     let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
-    if cfg!(windows) {
+    if cfg!(target_os = "android") {
+        format!("android-{arch}-apk")
+    } else if cfg!(windows) {
         format!("windows-{arch}-msi")
     } else if cfg!(target_os = "macos") {
         format!("macos-{arch}-dmg")
@@ -246,6 +248,10 @@ pub fn install(a: &Available) -> Result<Outcome> {
     }
     if a.kind.ends_with("-rpm") && Path::new("/etc/yum.repos.d/rustyamp.repo").exists() {
         return Ok(Outcome::Message("RustyAmp updates come from its dnf repository: sudo dnf upgrade rustyamp".into()));
+    }
+    if a.kind.ends_with("-apk") {
+        // An app can't replace its own APK without the system installer; point to the download.
+        return Ok(Outcome::Message(format!("Download and open the new APK to update: {}", a.asset.url)));
     }
     if a.kind.ends_with("-dmg") && brew_managed() {
         return Ok(Outcome::Message("RustyAmp was installed with Homebrew: brew upgrade --cask rustyamp".into()));

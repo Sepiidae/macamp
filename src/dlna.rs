@@ -824,7 +824,9 @@ pub fn open_share(url: &str) -> Result<()> {
         let host = rest.split(['/', ':']).next().unwrap_or(rest);
         crate::util::tool_command(Path::new("explorer")).arg(format!("\\\\{host}")).spawn()
     };
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    let r: std::io::Result<()> = Err(std::io::Error::other("Android can't mount network shares for apps; open it in a file manager app that supports SMB"));
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     let r = std::process::Command::new("xdg-open").arg(url).spawn();
     r.map(|_| ()).map_err(|e| anyhow!("could not open {url}: {e}"))
 }

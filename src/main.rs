@@ -1,23 +1,7 @@
 //! RustyAmp — a classic-style media player with a music library, visualizations,
 //! video playback and a Model Context Protocol server for local AI assistants.
 
-mod audio;
-mod control;
-mod dlna;
-mod core;
-mod library;
-mod mcp;
-mod playlist;
-mod probe;
-mod remote;
-mod skin;
-mod tv;
-mod ui;
-mod update;
-mod util;
-mod video;
-mod viz;
-
+use rustyamp::{control, library, mcp, ui, update};
 use std::path::PathBuf;
 
 const HELP: &str = "\

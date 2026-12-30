@@ -57,6 +57,15 @@ pub fn data_dir() -> PathBuf {
 /// Locate an executable on PATH, also checking common Homebrew locations
 /// (apps launched from Finder get a minimal PATH).
 pub fn find_tool(name: &str) -> Option<PathBuf> {
+    // Bundled tools (Android ships ffmpeg/ffprobe as lib<name>.so in the native library folder).
+    if let Some(dir) = std::env::var_os("RUSTYAMP_TOOLS_DIR") {
+        let dir = PathBuf::from(dir);
+        for c in [dir.join(name), dir.join(format!("lib{name}.so"))] {
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+    }
     let name = &if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
