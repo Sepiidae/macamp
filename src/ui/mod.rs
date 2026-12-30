@@ -28,6 +28,45 @@ const LEFT_W: f32 = 460.0;
 const ROW_H: f32 = 18.0;
 
 pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
+    let (core, ctx_slot) = start_core(files)?;
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([960.0, 600.0])
+            .with_title("RustyAmp")
+            .with_icon(app_icon())
+            .with_drag_and_drop(true),
+        ..Default::default()
+    };
+    run_with(core, ctx_slot, options)
+}
+
+/// Android: the same player inside the NativeActivity window.
+#[cfg(target_os = "android")]
+pub fn run_android(app: android_activity::AndroidApp) -> anyhow::Result<()> {
+    let (core, ctx_slot) = start_core(vec![])?;
+    let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
+    run_with(core, ctx_slot, options)
+}
+
+fn run_with(core: Arc<Mutex<Core>>, ctx_slot: Arc<Mutex<Option<egui::Context>>>, options: eframe::NativeOptions) -> anyhow::Result<()> {
+    let core2 = core.clone();
+    let res = eframe::run_native(
+        "RustyAmp",
+        options,
+        Box::new(move |cc| {
+            skin::setup_style(&cc.egui_ctx);
+            *ctx_slot.lock() = Some(cc.egui_ctx.clone());
+            Ok(Box::new(App::new(core2)))
+        }),
+    );
+    core.lock().save_settings();
+    crate::control::remove_control_file();
+    res.map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// The player core plus its background threads (queue ticker, web remote, control socket).
+fn start_core(files: Vec<PathBuf>) -> anyhow::Result<(Arc<Mutex<Core>>, Arc<Mutex<Option<egui::Context>>>)> {
     let core = Arc::new(Mutex::new(Core::new()));
     if !files.is_empty() {
         let mut c = core.lock();
@@ -75,28 +114,7 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
         }
     }
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size([960.0, 600.0])
-            .with_title("RustyAmp")
-            .with_icon(app_icon())
-            .with_drag_and_drop(true),
-        ..Default::default()
-    };
-    let core2 = core.clone();
-    let res = eframe::run_native(
-        "RustyAmp",
-        options,
-        Box::new(move |cc| {
-            skin::setup_style(&cc.egui_ctx);
-            *ctx_slot.lock() = Some(cc.egui_ctx.clone());
-            Ok(Box::new(App::new(core2)))
-        }),
-    );
-    core.lock().save_settings();
-    crate::control::remove_control_file();
-    res.map_err(|e| anyhow::anyhow!("{e}"))
+    Ok((core, ctx_slot))
 }
 
 /// RustyAmp's own window icon. Without one eframe uses its default (the egui "E"), which on
@@ -159,6 +177,7 @@ pub struct App {
     tab: Tab,
     stage_full: bool,
     show_eq: bool,
+    small_screen_init: bool,
     show_pl: bool,
     remaining: bool,
     pl_sel: BTreeSet<usize>,
@@ -193,6 +212,38 @@ pub struct App {
 }
 
 impl App {
+    /// Phones: scale the UI down so the desktop layout fits (at least ~1180×560 points), keep it
+    /// clear of the navigation bar, and start with the equalizer folded away on short screens.
+    fn fit_small_screen(&mut self, ctx: &egui::Context) {
+        let ppp = ctx.pixels_per_point();
+        let px = ctx.screen_rect().size() * ppp;
+        let native = ctx.native_pixels_per_point().unwrap_or(ppp);
+        let target = (px.x / 1180.0).min(px.y / 560.0).min(native).max(0.75);
+        if (target - ppp).abs() > 0.02 {
+            ctx.set_pixels_per_point(target);
+        }
+        if !self.small_screen_init && px.x > 0.0 {
+            self.small_screen_init = true;
+            if px.y / target < 760.0 {
+                self.show_eq = false;
+            }
+        }
+        let [l, t, r, b] = crate::safe_insets_px().map(|v| v / ctx.pixels_per_point());
+        let pad = |w: f32| w.round().max(0.0);
+        if pad(r) > 0.0 {
+            egui::SidePanel::right("safe_right").exact_width(pad(r)).resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(BG)).show(ctx, |_| {});
+        }
+        if pad(l) > 0.0 {
+            egui::SidePanel::left("safe_left").exact_width(pad(l)).resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(BG)).show(ctx, |_| {});
+        }
+        if pad(t) > 0.0 {
+            egui::TopBottomPanel::top("safe_top").exact_height(pad(t)).resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(BG)).show(ctx, |_| {});
+        }
+        if pad(b) > 0.0 {
+            egui::TopBottomPanel::bottom("safe_bottom").exact_height(pad(b)).resizable(false).show_separator_line(false).frame(egui::Frame::new().fill(BG)).show(ctx, |_| {});
+        }
+    }
+
     fn new(core: Arc<Mutex<Core>>) -> Self {
         let preset_gen = core.lock().viz.preset_gen;
         App {
@@ -210,6 +261,7 @@ impl App {
             tab: Tab::Visualizer,
             stage_full: false,
             show_eq: true,
+            small_screen_init: false,
             show_pl: true,
             remaining: false,
             pl_sel: BTreeSet::new(),
@@ -390,7 +442,7 @@ impl App {
                     let mut exts: Vec<&str> = crate::util::AUDIO_EXTS.to_vec();
                     exts.extend_from_slice(crate::util::VIDEO_EXTS);
                     exts.extend_from_slice(crate::util::PLAYLIST_EXTS);
-                    if let Some(files) = rfd::FileDialog::new().add_filter("Media", &exts).pick_files() {
+                    if let Some(files) = crate::dialog::FileDialog::new().add_filter("Media", &exts).pick_files() {
                         let mut c = self.core.lock();
                         let start = c.playlist.len();
                         let n = c.add_paths(&files);
@@ -400,20 +452,20 @@ impl App {
                     }
                 }
                 Action::OpenFolder => {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
                         let n = self.core.lock().add_paths(&[dir]);
                         self.toast(format!("Added {n} item(s)"));
                     }
                 }
                 Action::LoadM3u => {
-                    if let Some(f) = rfd::FileDialog::new().add_filter("Playlist", crate::util::PLAYLIST_EXTS).pick_file() {
+                    if let Some(f) = crate::dialog::FileDialog::new().add_filter("Playlist", crate::util::PLAYLIST_EXTS).pick_file() {
                         let mut c = self.core.lock();
                         c.clear();
                         c.add_paths(&[f]);
                     }
                 }
                 Action::SaveM3u => {
-                    if let Some(f) = rfd::FileDialog::new().add_filter("Playlist", &["m3u"]).set_file_name("playlist.m3u").save_file() {
+                    if let Some(f) = crate::dialog::FileDialog::new().add_filter("Playlist", &["m3u"]).set_file_name("playlist.m3u").save_file() {
                         let entries = self.core.lock().playlist.clone();
                         match crate::playlist::save_m3u(&f, &entries) {
                             Ok(()) => self.toast("Playlist saved"),
@@ -422,12 +474,12 @@ impl App {
                     }
                 }
                 Action::AddLibFolder => {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
                         self.import_to_library(&[dir]);
                     }
                 }
                 Action::OrganizeBrowse => {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
                         self.libv.organize.dest = dir.to_string_lossy().to_string();
                     }
                 }
@@ -876,12 +928,15 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 if tab_button(ui, "VISUALIZER", self.tab == Tab::Visualizer).clicked() { self.tab = Tab::Visualizer; }
-                if tab_button(ui, "VIDEO", self.tab == Tab::Video).clicked() { self.tab = Tab::Video; }
+                // Video and live TV decode with the ffmpeg program (bundled in the Android APK;
+                // hide the tabs if it's missing there).
+                let ffmpeg_tabs = !cfg!(target_os = "android") || crate::util::ffmpeg().is_some();
+                if ffmpeg_tabs && tab_button(ui, "VIDEO", self.tab == Tab::Video).clicked() { self.tab = Tab::Video; }
                 if tab_button(ui, "LIBRARY", self.tab == Tab::Library).clicked() {
                     self.tab = Tab::Library;
                     self.libv.dirty = true;
                 }
-                if tab_button(ui, "LIVE TV", self.tab == Tab::Tv).clicked() {
+                if ffmpeg_tabs && tab_button(ui, "LIVE TV", self.tab == Tab::Tv).clicked() {
                     self.tab = Tab::Tv;
                 }
                 if tab_button(ui, "NETWORK", self.tab == Tab::Network).on_hover_text("Media servers and shares on your network (DLNA/UPnP, SMB, NFS)").clicked() {
@@ -889,6 +944,8 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
+                    // Narrow windows (phones): no room for the preset list next to the tabs.
+                    let narrow = ui.available_width() < 430.0;
                     let more = text_button(ui, "☰", 28.0).on_hover_text("Skins, updates");
                     egui::Popup::menu(&more).show(|ui| {
                         if ui.button("Skins…").clicked() {
@@ -930,16 +987,18 @@ impl App {
                         if text_button(ui, ">", 22.0).on_hover_text("Next preset (N)").clicked() {
                             core.set_preset(core.viz.stage_preset + 1);
                         }
-                        egui::ComboBox::from_id_salt("preset_combo")
-                            .selected_text(PRESETS[core.viz.stage_preset % PRESETS.len()])
-                            .width(150.0)
-                            .show_ui(ui, |ui| {
-                                for (i, name) in PRESETS.iter().enumerate() {
-                                    if ui.button(*name).clicked() {
-                                        core.set_preset(i);
+                        if !narrow {
+                            egui::ComboBox::from_id_salt("preset_combo")
+                                .selected_text(PRESETS[core.viz.stage_preset % PRESETS.len()])
+                                .width(150.0)
+                                .show_ui(ui, |ui| {
+                                    for (i, name) in PRESETS.iter().enumerate() {
+                                        if ui.button(*name).clicked() {
+                                            core.set_preset(i);
+                                        }
                                     }
-                                }
-                            });
+                                });
+                        }
                         if text_button(ui, "<", 22.0).on_hover_text("Previous preset (P)").clicked() {
                             core.set_preset(core.viz.stage_preset + PRESETS.len() - 1);
                         }
@@ -1112,6 +1171,9 @@ impl eframe::App for App {
 
         self.handle_input(ctx, &mut core);
         self.sync_skin(ctx, &mut core);
+        if cfg!(target_os = "android") {
+            self.fit_small_screen(ctx);
+        }
 
         if !self.stage_full && self.classic.is_some() {
             let s = self.classic_scale(ctx.screen_rect().height() - 12.0);
@@ -1353,7 +1415,7 @@ impl App {
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Install from file…").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Winamp classic skin", &["wsz", "zip"]).pick_file() {
+                    if let Some(p) = crate::dialog::FileDialog::new().add_filter("Winamp classic skin", &["wsz", "zip"]).pick_file() {
                         match crate::skin::install_file(&p) {
                             Ok(name) => set = Some(name),
                             Err(e) => self.toast(format!("{e:#}")),

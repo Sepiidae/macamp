@@ -17,6 +17,8 @@ ASSETS = {
     "linux-x86_64-deb": "rustyamp-linux-x86_64.deb",
     "linux-x86_64-rpm": "rustyamp-el9-x86_64.rpm",
     "linux-x86_64-tar": "rustyamp-linux-x86_64.tar.gz",
+    "android-aarch64-apk": "rustyamp-android-arm64.apk",
+    "android-x86_64-apk": "rustyamp-android-x86_64.apk",
 }
 
 def sha256(path):

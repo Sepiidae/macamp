@@ -198,6 +198,7 @@ Every release has installers for each platform:
 | Windows x64 | `rustyamp-windows-x86_64.msi` (adds `rustyamp` to PATH); portable `.zip` |
 | Debian 12+ / Ubuntu 22.04+ | `rustyamp-linux-x86_64.deb`, or the apt repository below; portable `.tar.gz` |
 | RHEL / Rocky / AlmaLinux 9 | `rustyamp-el9-x86_64.rpm`, or the dnf repository below |
+| Android 8+ (phones, tablets) | `rustyamp-android-arm64.apk` (`-x86_64.apk` for emulators and Chromebooks): open it on the device and allow installing from your browser. See [Android](#android) |
 
 From the DMG, link the command line tool (for `rustyamp mcp`) yourself:
 `sudo ln -sf /Applications/RustyAmp.app/Contents/MacOS/rustyamp /usr/local/bin/rustyamp`. Homebrew does this for you.
@@ -206,6 +207,31 @@ Builds are not code-signed. On macOS, right-click RustyAmp.app and choose Open t
 (Homebrew clears the quarantine flag itself). On EL9, ffmpeg comes from RPM Fusion.
 On Windows, choose *More info → Run anyway*. ffmpeg is recommended for video, live TV and
 uncommon formats (`brew install ffmpeg`, `winget install ffmpeg`, `apt install ffmpeg`).
+
+## Android
+
+The Android app is the same RustyAmp: player, equalizer, playlist, visualizers, classic skins,
+library, live TV, video, network media and the web remote (which turns the phone into a media
+server for other devices). It runs in landscape and scales the desktop layout to fit.
+
+- On first launch it asks for access to music and videos, then adds the phone's **Music** and
+  **Download** folders to the library. Rescan from the LIBRARY tab after adding files.
+- Video, live TV and streams use a copy of **ffmpeg** built into the APK (LGPL build of
+  [FFmpeg](https://ffmpeg.org) 9.1, no external libraries; `packaging/android/build-ffmpeg.sh`
+  rebuilds it from the official source). `https://` streams aren't supported on Android yet.
+- Not on Android yet: file dialogs (+FILE, +DIR, LOAD, SAVE), the MCP server, playing on after
+  the app is closed, and portrait layout.
+- Updates: RustyAmp tells you when a new version is out; download and open the new APK.
+
+Build it yourself with the Android SDK and NDK, `cargo-ndk` and the Rust Android targets:
+
+```sh
+rustup target add aarch64-linux-android
+cargo install cargo-ndk
+ANDROID_HOME=~/Library/Android/sdk ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/<version> \
+  packaging/android/build-apk.sh            # → dist/rustyamp-android-arm64.apk (debug-signed)
+adb install -r dist/rustyamp-android-arm64.apk
+```
 
 ## Updates
 

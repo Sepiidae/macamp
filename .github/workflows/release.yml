@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v0.2.0 (matching the version in Cargo.toml) to build installers for every
-# platform (macOS .dmg, Windows .msi, Debian/Ubuntu .deb, EL9 .rpm), publish a GitHub release
+# platform (macOS .dmg, Windows .msi, Debian/Ubuntu .deb, EL9 .rpm, Android .apk), publish a GitHub release
 # with an update manifest (latest.json), add the Linux packages to the apt/dnf repositories on
 # the gh-pages branch, and update the Homebrew cask in <owner>/homebrew-rustyamp.
 
@@ -127,8 +127,54 @@ jobs:
           name: rustyamp-el9-x86_64
           path: dist/*
 
+  # Android APKs (NativeActivity + bundled ffmpeg), signed with the release key in secrets.
+  build-android:
+    name: Build android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: |
+          CARGO_VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "${GITHUB_REF_NAME#v}" != "$CARGO_VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $CARGO_VERSION"; exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: Cache ffmpeg for Android
+        uses: actions/cache@v4
+        with:
+          path: target/android-ffmpeg
+          key: ffmpeg-android-${{ hashFiles('packaging/android/build-ffmpeg.sh') }}
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk
+      - name: Build APKs
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # Android only accepts updates signed with the same key: never release a debug-signed APK.
+            echo "::error::ANDROID_KEYSTORE secret is not set"; exit 1
+          fi
+          packaging/android/build-apk.sh arm64-v8a
+          packaging/android/build-apk.sh x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustyamp-android
+          path: dist/*.apk
+
   release:
-    needs: [build, build-el9]
+    needs: [build, build-el9, build-android]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     env:
