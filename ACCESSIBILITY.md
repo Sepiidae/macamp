@@ -18,6 +18,9 @@ what doesn't yet, and how to tell us about barriers.
   visuals, `N`/`P` next/previous visual, `Enter` plays the selected playlist item, `Delete`
   removes it, `Ctrl`/`⌘`+`O` opens files, `Ctrl`/`⌘`+`L` opens a folder. The full list is in the
   README under "Keyboard".
+- **Text size:** ☰ → Text size, or `Ctrl`/`⌘` `+` / `−` / `0`, scales the whole interface from
+  75% to 200% and is remembered. At large sizes the tab row and toolbar wrap and the left column
+  scrolls; a bigger window helps at 200%.
 - **The native look** uses high-contrast text on dark backgrounds, and you can choose it instead
   of a pixel-art skin (☰ → Skins…).
 - **The web remote and the MCP server** let you control playback from another device, a browser,
@@ -34,8 +37,6 @@ what doesn't yet, and how to tell us about barriers.
 - **Screen readers:** many custom-drawn parts (the playlist and library rows, the network browser,
   pixel-art skins, sliders and the visualizer) aren't fully described to screen readers yet. The
   Android build has no screen-reader support (TalkBack) at the moment.
-- **Text size:** the interface follows the system's display scaling, but there's no separate
-  text-size setting yet.
 - **Keyboard focus:** moving focus between panels and list rows with the keyboard is limited.
 - **Classic skins** use small pixel fonts and fixed colours that may have low contrast. Use the
   native look if they are hard to read.

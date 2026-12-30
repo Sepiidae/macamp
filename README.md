@@ -106,6 +106,9 @@ rustyamp play|pause|toggle|stop|next|previous
 | N / P | next / previous visualizer preset | F | fullscreen stage (Esc exits) |
 | ⌘O / Ctrl+O | open files | ⌘L / Ctrl+L | open folder |
 | Delete | remove selected playlist items | Enter | play selected |
+| ⌘+ / Ctrl+ | larger text (up to 200%) | ⌘− / Ctrl− | smaller text (⌘0 / Ctrl+0 resets) |
+
+The text size is also in the ☰ menu (on Android too) and is remembered.
 
 Click the time display to toggle elapsed/remaining. Click the stage for the next preset;
 double-click for fullscreen. Drag files onto the window to queue them, or onto the
