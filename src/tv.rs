@@ -360,13 +360,13 @@ struct Tee {
 
 /// Splits a byte stream into 188-byte MPEG-TS packets, resyncing on the 0x47 sync byte.
 #[derive(Default)]
-struct TsReader {
+pub(crate) struct TsReader {
     carry: Vec<u8>,
     synced: bool,
 }
 
 impl TsReader {
-    fn push(&mut self, data: &[u8], mut f: impl FnMut(&[u8])) {
+    pub(crate) fn push(&mut self, data: &[u8], mut f: impl FnMut(&[u8])) {
         self.carry.extend_from_slice(data);
         if !self.synced {
             let Some(start) = (0..self.carry.len().saturating_sub(188)).find(|&i| self.carry[i] == 0x47 && self.carry[i + 188] == 0x47) else {
@@ -389,12 +389,12 @@ impl TsReader {
 }
 
 /// PID of a TS packet.
-fn ts_pid(p: &[u8]) -> u16 {
+pub(crate) fn ts_pid(p: &[u8]) -> u16 {
     (((p[1] & 0x1f) as u16) << 8) | p[2] as u16
 }
 
 /// Offset of a TS packet's payload, if it has one.
-fn ts_payload(p: &[u8]) -> Option<usize> {
+pub(crate) fn ts_payload(p: &[u8]) -> Option<usize> {
     let off = match (p[3] >> 4) & 0x3 {
         1 => 4,
         3 => 5 + p[4] as usize,

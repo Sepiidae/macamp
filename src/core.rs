@@ -8,7 +8,7 @@ use crate::playlist::{entry_for, Entry};
 use crate::util::{collect_media, Rng};
 use crate::video::VideoPlayer;
 use crate::viz::stage::PRESETS;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -71,6 +71,8 @@ struct Settings {
     skin: Option<String>,
     #[serde(default)]
     intro_played: bool,
+    #[serde(default)]
+    captions: bool,
 }
 
 /// The startup clip (scripts/make_intro.sh), played once on first launch like a certain
@@ -107,6 +109,10 @@ pub struct Core {
     pub skin_gen: u64,
     /// The intro has played once (first launch).
     pub intro_played: bool,
+    /// Closed captions / subtitles switched on (saved).
+    pub captions_on: bool,
+    /// Caption tracks of the video playing now.
+    pub captions: Option<crate::captions::Captions>,
     rng: Rng,
     history: Vec<usize>,
     fail_streak: usize,
@@ -139,6 +145,8 @@ impl Core {
             skin: None,
             skin_gen: 0,
             intro_played: false,
+            captions_on: false,
+            captions: None,
             rng: Rng::new(),
             history: Vec::new(),
             fail_streak: 0,
@@ -171,6 +179,7 @@ impl Core {
         }
         self.skin = s.skin;
         self.intro_played = s.intro_played;
+        self.captions_on = s.captions;
         if let Some(p) = s.playlist {
             self.playlist = p;
             self.current = s.current.filter(|c| *c < self.playlist.len());
@@ -189,6 +198,7 @@ impl Core {
             current: self.current,
             skin: self.skin.clone(),
             intro_played: self.intro_played,
+            captions: self.captions_on,
         };
         if let Ok(text) = serde_json::to_string_pretty(&s) {
             let tmp = Self::settings_path().with_extension("json.tmp");
@@ -354,6 +364,7 @@ impl Core {
             return;
         }
         self.video = None;
+        self.captions = None;
         let path = self.playlist[i].path.clone();
         if let Some(c) = self.current {
             if c != i {
@@ -373,6 +384,8 @@ impl Core {
                 self.video = VideoPlayer::start_live(&path.to_string_lossy(), self.engine.shared.clone());
                 if self.video.is_some() {
                     self.ui_tab_request = Some(Tab::Video);
+                    self.captions = Some(crate::captions::Captions::for_live(&path.to_string_lossy(), self.engine.shared.clone()));
+                    self.apply_captions();
                 }
             }
             return;
@@ -383,6 +396,8 @@ impl Core {
                 self.video = VideoPlayer::start(&target, &p, 0.0, self.engine.shared.clone());
                 if self.video.is_some() {
                     self.ui_tab_request = Some(Tab::Video);
+                    self.captions = Some(crate::captions::Captions::for_file(&target, &p.subtitles));
+                    self.apply_captions();
                 }
                 self.current_probe = Some(p);
             }
@@ -435,9 +450,41 @@ impl Core {
         }
     }
 
+    /// Start (or stop) loading captions for the current video to match `captions_on`.
+    fn apply_captions(&mut self) {
+        let on = self.captions_on;
+        if let Some(c) = self.captions.as_mut() {
+            let pick = if on { c.selected.or_else(|| c.preferred()) } else { None };
+            c.select(pick);
+        }
+    }
+
+    pub fn set_captions(&mut self, on: bool) {
+        self.captions_on = on;
+        self.apply_captions();
+        self.save_settings();
+    }
+
+    /// Switch to another caption track of the current video (turns captions on).
+    pub fn select_caption_track(&mut self, idx: usize) {
+        self.captions_on = true;
+        if let Some(c) = self.captions.as_mut() {
+            c.select(Some(idx));
+        }
+        self.save_settings();
+    }
+
+    /// The caption text to show over the video right now.
+    pub fn caption_text(&self) -> Option<String> {
+        let c = self.captions.as_ref().filter(|_| self.captions_on)?;
+        let stream_time = if c.live { crate::audio::source::audio_origin().map(|o| o + self.engine.shared.elapsed()) } else { None };
+        c.text_at(self.engine.position(), stream_time)
+    }
+
     pub fn stop(&mut self) {
         self.engine.stop();
         self.video = None;
+        self.captions = None;
         self.state = PlayState::Stopped;
     }
 
@@ -580,6 +627,11 @@ impl Core {
             "repeat": self.repeat,
             "queue_length": self.playlist.len(),
             "equalizer": self.engine.eq(),
+            "captions": {
+                "enabled": self.captions_on,
+                "track": self.captions.as_ref().and_then(|c| c.label()),
+                "tracks": self.captions.as_ref().map(|c| c.tracks.iter().map(|t| t.label.clone()).collect::<Vec<_>>()).unwrap_or_default(),
+            },
             "visualization": {"preset": PRESETS[self.viz.stage_preset % PRESETS.len()], "auto_cycle": self.viz.auto_cycle},
             "error": self.engine.error(),
             "output_device": self.engine.shared.device_name.lock().clone(),
@@ -674,6 +726,15 @@ impl Core {
                         "one" | "track" => Repeat::One,
                         _ => Repeat::Off,
                     };
+                }
+                if let Some(t) = s("caption_track") {
+                    let idx = self.captions.as_ref().and_then(|c| c.tracks.iter().position(|x| x.label.eq_ignore_ascii_case(&t)));
+                    match idx {
+                        Some(i) => self.select_caption_track(i),
+                        None => bail!("no caption track called {t:?} in the video playing now"),
+                    }
+                } else if let Some(v) = b("captions") {
+                    self.set_captions(v);
                 }
             }
             "eq" => {
