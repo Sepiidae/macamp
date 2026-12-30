@@ -571,6 +571,21 @@ impl Core {
 
     /// Called ~10x/second: advances the queue when a track ends.
     pub fn tick(&mut self) {
+        // The audio output was reopened at another sample rate: decode the current item again.
+        if self.engine.shared.rate_changed.swap(false, std::sync::atomic::Ordering::SeqCst) && self.state != PlayState::Stopped {
+            if let Some(c) = self.current {
+                let pos = self.engine.position();
+                let paused = self.state == PlayState::Paused;
+                self.play_index(c);
+                if pos > 1.0 {
+                    self.seek(pos);
+                }
+                if paused {
+                    self.pause();
+                }
+            }
+            return;
+        }
         if self.state != PlayState::Playing || !self.engine.finished() {
             return;
         }
