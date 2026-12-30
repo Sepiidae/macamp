@@ -119,6 +119,11 @@ fn start_core(files: Vec<PathBuf>) -> anyhow::Result<(Arc<Mutex<Core>>, Arc<Mute
 
 /// RustyAmp's own window icon. Without one eframe uses its default (the egui "E"), which on
 /// macOS also replaces the app's Dock icon once the window opens.
+/// Open or play a list row: a double click on desktop, a single tap on touch screens.
+pub(crate) fn activated(r: &egui::Response) -> bool {
+    r.double_clicked() || (cfg!(target_os = "android") && r.clicked())
+}
+
 fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).unwrap_or_default()
 }
@@ -837,7 +842,7 @@ impl App {
                     let label = format!("{}. {}{}", i + 1, if e.is_video { "▶ " } else { "" }, e.display());
                     p.with_clip_rect(Rect::from_x_y_ranges(r.left()..=dr.left() - 8.0, r.y_range()))
                         .text(pos2(r.left() + 4.0, r.center().y), Align2::LEFT_CENTER, label, font, col);
-                    if resp.double_clicked() {
+                    if activated(&resp) {
                         play = Some(i);
                     } else if resp.clicked() {
                         let m = ui.input(|i| i.modifiers);

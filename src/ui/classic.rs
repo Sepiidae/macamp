@@ -661,7 +661,7 @@ impl App {
             let i = self.cl_pl_top + k.max(0.0) as usize;
             (k >= 0.0 && i < n).then_some(i)
         };
-        if lresp.double_clicked() {
+        if super::activated(&lresp) {
             if let Some(i) = lresp.interact_pointer_pos().and_then(row_at) {
                 core.play_index(i);
             }
