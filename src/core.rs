@@ -98,6 +98,8 @@ pub struct Core {
     pub viz: VizSettings,
     /// Requests from remote clients for the GUI (switch tab, reload library, ...).
     pub ui_tab_request: Option<Tab>,
+    /// Media server (name or id) and folder id the NETWORK tab should open.
+    pub ui_net_request: Option<(String, String)>,
     pub library_changed: bool,
     pub playlist_gen: u64,
     /// Classic skin in use (None = RustyAmp's own look); bump `skin_gen` after changing it.
@@ -131,6 +133,7 @@ impl Core {
             lib,
             viz: VizSettings::default(),
             ui_tab_request: None,
+            ui_net_request: None,
             library_changed: false,
             playlist_gen: 0,
             skin: None,
@@ -764,6 +767,10 @@ impl Core {
                     Some("network") => Tab::Network,
                     _ => Tab::Visualizer,
                 });
+                if let Some(server) = s("server") {
+                    self.ui_tab_request = Some(Tab::Network);
+                    self.ui_net_request = Some((server, s("folder").unwrap_or_else(|| "0".into())));
+                }
             }
             "queue_get" => {
                 let off = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;

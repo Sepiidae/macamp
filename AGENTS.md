@@ -43,7 +43,8 @@ the repository is public.
   branch, open a PR that says `Fixes #<n>`, and merge once CI passes.
 - Run the app against a scratch data directory: `RUSTYAMP_DATA_DIR=/some/tmp/dir`. Never touch
   the user's real data directory. `RUSTYAMP_SCREENSHOT=out.png` saves a screenshot after 5 s
-  (`RUSTYAMP_SCREENSHOT_DELAY=<seconds>` to change that).
+  (`RUSTYAMP_SCREENSHOT_DELAY=<seconds>` to change that). `RUSTYAMP_LAN=off` stops it searching
+  the network, so only saved devices (`media_servers.json`, `tv_devices.json`) are used.
 - Bundled skins, icons and the intro clip are generated and original
   (`cargo run --example gen_skins`, `scripts/make_intro.sh`). Don't add third-party skins,
   audio or art.

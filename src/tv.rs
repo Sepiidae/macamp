@@ -220,6 +220,9 @@ fn device_from_base(base: &str) -> Result<Device> {
 
 /// Find HDHomeRun devices on the local network. `extra` may contain hosts/IPs to try directly.
 pub fn discover(extra: &[String]) -> Vec<Device> {
+    if crate::dlna::lan_off() && extra.is_empty() {
+        return known_devices();
+    }
     let mut bases: Vec<String> = Vec::new();
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
         let _ = sock.set_broadcast(true);

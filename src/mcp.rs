@@ -101,7 +101,9 @@ fn tools() -> Vec<Value> {
                 "mini_mode": {"type": "string", "enum": ["spectrum", "oscilloscope", "off"]},
             }), &[]),
         tool("player_show", "Bring a view to the front in the player window.",
-            json!({"tab": {"type": "string", "enum": ["visualizer", "video", "library", "tv", "network"]}}), &["tab"]),
+            json!({"tab": {"type": "string", "enum": ["visualizer", "video", "library", "tv", "network"]},
+                   "server": {"type": "string", "description": "network tab: open this media server (name or id)"},
+                   "folder": {"type": "string", "description": "network tab: folder id to open on that server (default: top level)"}}), &["tab"]),
         // ---- queue ----
         tool("queue_get", "List the play queue (current playlist).",
             json!({"offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 2000}}), &[]),
