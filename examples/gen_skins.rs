@@ -47,12 +47,12 @@ const THEMES: &[Theme] = &[
         frame_lo: [0x16, 0x1a, 0x24],
         face: [0x52, 0x5c, 0x74],
         ink: [0xe6, 0xec, 0xf8],
-        label: [0xa8, 0xb4, 0xcc],
+        label: [0xc1, 0xca, 0xdb],
         lcd_bg: [0x05, 0x0a, 0x12],
         lcd_fg: [0x4c, 0xe0, 0xff],
         lcd_dim: [0x12, 0x2c, 0x3a],
         accent: [0xff, 0x9a, 0x3c],
-        title_a: [0x6a, 0x78, 0x98],
+        title_a: [0x65, 0x72, 0x91],
         title_b: [0x2a, 0x32, 0x46],
         title_ink: [0xff, 0xff, 0xff],
         tex: Tex::Brushed,
@@ -81,12 +81,12 @@ const THEMES: &[Theme] = &[
         frame_lo: [0x22, 0x12, 0x08],
         face: [0x74, 0x4a, 0x2c],
         ink: [0xff, 0xe0, 0xb4],
-        label: [0xe0, 0xb4, 0x84],
+        label: [0xe6, 0xc2, 0x9a],
         lcd_bg: [0x10, 0x08, 0x02],
         lcd_fg: [0xff, 0xb4, 0x2c],
         lcd_dim: [0x3a, 0x22, 0x08],
         accent: [0xff, 0x5a, 0x24],
-        title_a: [0xb0, 0x70, 0x40],
+        title_a: [0x94, 0x5d, 0x34],
         title_b: [0x4a, 0x2a, 0x14],
         title_ink: [0xff, 0xf0, 0xd8],
         tex: Tex::Brushed,
@@ -98,7 +98,7 @@ const THEMES: &[Theme] = &[
         frame_lo: [0x88, 0x9c, 0x8c],
         face: [0xe8, 0xf0, 0xe6],
         ink: [0x2a, 0x4a, 0x38],
-        label: [0x4c, 0x6a, 0x58],
+        label: [0x3e, 0x57, 0x48],
         lcd_bg: [0x1a, 0x2e, 0x24],
         lcd_fg: [0x9c, 0xff, 0xb8],
         lcd_dim: [0x2c, 0x4a, 0x3a],
@@ -905,7 +905,61 @@ fn write_icons(dir: &std::path::Path) {
     println!("wrote icons to {}", dir.display());
 }
 
+// ---- contrast check (WCAG 2.x) ------------------------------------------------------------------
+
+fn luminance(c: C) -> f32 {
+    let lin = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+fn contrast(a: C, b: C) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Every active text colour against the backgrounds it's drawn on (inactive and "off" states are
+/// exempt under WCAG 1.4.3). Returns (what, ratio) for each pair.
+fn contrast_pairs(t: &Theme) -> Vec<(&'static str, f32)> {
+    let frame_top = lerp(t.frame, t.frame_hi, 0.18);
+    let frame_bot = shade(t.frame, 0.9);
+    let btn_top = lerp(t.face, t.frame_hi, 0.25);
+    let btn_bot = shade(t.face, 0.88);
+    let light_frame = t.frame.iter().map(|&v| v as u32).sum::<u32>() > 450;
+    let mono_lit = if light_frame { t.ink } else { t.lcd_fg };
+    let current = lerp(t.lcd_fg, [255, 255, 255], 0.75);
+    let selected = lerp(t.lcd_bg, t.accent, 0.35);
+    let worst = |fg: C, bgs: &[C]| bgs.iter().map(|&b| contrast(fg, b)).fold(f32::MAX, f32::min);
+    vec![
+        ("labels (kbps, EQ bands) on frame", worst(t.label, &[frame_top, frame_bot])),
+        ("button text on button", worst(t.ink, &[btn_top, btn_bot])),
+        ("display text (title, time, playlist)", worst(t.lcd_fg, &[t.lcd_bg])),
+        ("playlist current row", worst(current, &[t.lcd_bg])),
+        ("playlist selected row", worst(t.lcd_fg, &[selected]).min(worst(current, &[selected]))),
+        ("stereo/mono lit on frame", worst(mono_lit, &[frame_top, frame_bot])),
+        ("title bar text", worst(t.title_ink, &[t.title_a, t.title_b])),
+    ]
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--contrast") {
+        let mut ok = true;
+        for t in THEMES {
+            println!("{}", t.name);
+            for (what, r) in contrast_pairs(t) {
+                let pass = r >= 4.5;
+                ok &= pass;
+                println!("  {:5.2}:1 {} {}", r, if pass { "ok  " } else { "FAIL" }, what);
+            }
+        }
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    for t in THEMES {
+        let bad: Vec<_> = contrast_pairs(t).into_iter().filter(|(_, r)| *r < 4.5).collect();
+        assert!(bad.is_empty(), "{}: text below 4.5:1 contrast: {:?}", t.name, bad);
+    }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
     let skins = root.join("skins");
     std::fs::create_dir_all(&skins).unwrap();
