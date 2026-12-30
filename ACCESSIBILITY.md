@@ -18,6 +18,13 @@ what doesn't yet, and how to tell us about barriers.
   visuals, `N`/`P` next/previous visual, `Enter` plays the selected playlist item, `Delete`
   removes it, `Ctrl`/`⌘`+`O` opens files, `Ctrl`/`⌘`+`L` opens a folder. The full list is in the
   README under "Keyboard".
+- **Screen readers (desktop):** every control, including the hand-drawn ones and the classic
+  skins, tells VoiceOver, NVDA, Narrator and Orca (through AccessKit) what it is and what state
+  it's in. Buttons have spoken names ("Remove selected", not "REM"); toggles say on or off;
+  sliders give their value ("Volume, 70%", "60 Hz, +3.0 dB", "Position, 1:23 of 3:52"); lists
+  are list boxes whose rows read like "Track 3 of 14, Artist – Title, 3:52, playing"; and the
+  visualizer is one picture named after its preset. Classic skin controls use the same names as
+  the native look.
 - **Keyboard focus:** Tab / Shift+Tab reach every control, with a high-contrast amber focus
   ring while you use the keyboard. Lists take ↑ / ↓ / Page Up / Page Down / Home / End and Enter
   once focused, Shift+F10 opens a row's right-click menu, Escape closes menus and dialogs, and ⌘ / Ctrl + arrows seek and change the volume from
@@ -50,9 +57,9 @@ what doesn't yet, and how to tell us about barriers.
 
 ## Known limitations
 
-- **Screen readers:** many custom-drawn parts (the playlist and library rows, the network browser,
-  pixel-art skins, sliders and the visualizer) aren't fully described to screen readers yet. The
-  Android build has no screen-reader support (TalkBack) at the moment.
+- **Screen readers:** the descriptions below haven't been tried with every screen reader yet;
+  please report anything that's read wrongly. The Android build has no screen-reader support
+  (TalkBack) at the moment.
 - **Classic skins:** the pixel-art buttons, EQ labels and kbps/kHz fields keep the skin's own small
   bitmap font, and a third-party skin's artwork can still have low contrast. Use the native look
   if they are hard to read.

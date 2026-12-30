@@ -1,7 +1,7 @@
 //! NETWORK tab: DLNA/UPnP media servers (browse and play) and SMB/NFS/AFP shares (open to mount).
 
 use super::skin::*;
-use super::App;
+use super::{a11y, App};
 use crate::core::Core;
 use crate::dlna::{Item, Kind, Server, Share};
 use crate::playlist::Entry;
@@ -196,6 +196,7 @@ impl App {
                     for s in &nv.servers {
                         let active = nv.server.as_ref().map(|x| &x.id) == Some(&s.id);
                         let (r, resp) = ui.allocate_exact_size(vec2(232.0, 34.0), Sense::click());
+                        a11y::choice(&resp, &format!("Media server {}", s.name), active);
                         let p = ui.painter();
                         bevel(p, r, resp.is_pointer_button_down_on(), if active { SELECT } else if resp.hovered() { PANEL_HI } else { PANEL });
                         let p = p.with_clip_rect(r.shrink(3.0));
@@ -281,7 +282,32 @@ impl App {
                 let list_id = ui.id().with("net_items_keys");
                 let list_rect = egui::Rect::from_min_size(ui.cursor().min, ui.available_size());
                 let cursor = nv.selected.as_deref().and_then(|s| shown.iter().position(|i| i.id == s));
-                let (nav, scroll) = super::list_nav(ui, list_id, list_rect, shown.len(), cursor, 20.0);
+                let (nav, scroll, lresp) = super::list_nav(ui, list_id, list_rect, shown.len(), cursor, 20.0);
+                let describe = |it: &Item| {
+                    let kind = match it.kind {
+                        Kind::Folder => "Folder",
+                        Kind::Audio => "Audio",
+                        Kind::Video => "Video",
+                        Kind::Image => "Picture",
+                        Kind::Other => "File",
+                    };
+                    let mut s = format!("{kind}, {}", it.title);
+                    if !it.artist.is_empty() {
+                        s += &format!(", by {}", it.artist);
+                    }
+                    match (it.kind, it.children, it.duration) {
+                        _ if it.live => s += ", live",
+                        (Kind::Folder, Some(c), _) => s += &format!(", {c} items"),
+                        (_, _, Some(d)) => s += &format!(", {}", fmt_time(d)),
+                        _ => {}
+                    }
+                    if it.entry().is_some_and(|e| playing.as_deref() == Some(e.path.to_string_lossy().as_ref())) {
+                        s += ", playing";
+                    }
+                    s
+                };
+                let current = nav.moved_to.or(cursor).and_then(|i| shown.get(i)).map(|it| describe(it));
+                a11y::list(&lresp, &format!("Items, {}", shown.len()), current.as_deref());
                 if let Some(i) = nav.moved_to {
                     nv.selected = Some(shown[i].id.clone());
                 }
@@ -306,6 +332,7 @@ impl App {
                         if menu_row.as_deref() == Some(it.id.as_str()) {
                             super::open_row_menu(&resp);
                         }
+                        a11y::row(&resp, &describe(it), nv.selected.as_deref() == Some(it.id.as_str()));
                         let sel = nv.selected.as_deref() == Some(it.id.as_str());
                         let is_playing = it.entry().is_some_and(|e| playing.as_deref() == Some(e.path.to_string_lossy().as_ref()));
                         let p = ui.painter();

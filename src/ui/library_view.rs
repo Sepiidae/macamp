@@ -2,7 +2,7 @@
 //! the "organize files" dialog.
 
 use super::skin::*;
-use super::{Action, App};
+use super::{a11y, Action, App};
 use crate::core::Core;
 use crate::library::{AlbumInfo, OrganizeItem, Query, TagUpdate, Track, DEFAULT_PATTERN};
 use crate::util::fmt_time;
@@ -288,6 +288,7 @@ impl App {
                 let cr = Rect::from_min_size(pos2(x, hr.top()), vec2(widths[i], hr.height()));
                 let r = ui.interact(cr, ui.id().with(("hdr", i)), Sense::click());
                 let active = self.libv.sort == *key;
+                a11y::choice(&r, &format!("Sort by {}", if name.trim() == "#" { "track number".to_string() } else { name.trim().to_lowercase() }), active);
                 ui.painter().text(cr.left_center(), Align2::LEFT_CENTER, *name, FontId::monospace(10.0), if active { ACCENT } else if r.hovered() { Color32::WHITE } else { TEXT_DIM });
                 if r.clicked() {
                     self.libv.sort = key.to_string();
@@ -306,7 +307,32 @@ impl App {
             let list_id = ui.id().with("lib_tracks_keys");
             let list_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), avail_h));
             let cursor = self.libv.sel_track.and_then(|id| self.libv.tracks.iter().position(|t| t.id == id));
-            let (nav, scroll) = super::list_nav(ui, list_id, list_rect, n, cursor, 18.0);
+            let (nav, scroll, lresp) = super::list_nav(ui, list_id, list_rect, n, cursor, 18.0);
+            let playing_path = core.current.and_then(|c| core.playlist.get(c)).map(|e| e.path.to_string_lossy().to_string());
+            let describe = |t: &Track| {
+                let mut s = format!("{}{}", if t.is_video { "Video, " } else { "" }, t.display_title());
+                for (pre, v) in [(", by ", &t.artist), (", from ", &t.album)] {
+                    if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
+                        s += pre;
+                        s += v;
+                    }
+                }
+                if let Some(y) = t.year {
+                    s += &format!(", {y}");
+                }
+                if let Some(d) = t.duration {
+                    s += &format!(", {}", fmt_time(d));
+                }
+                if t.rating > 0 {
+                    s += &format!(", rated {} of 5", t.rating);
+                }
+                if playing_path.as_deref() == Some(t.path.as_str()) {
+                    s += ", playing";
+                }
+                s
+            };
+            let current = nav.moved_to.or(cursor).and_then(|i| self.libv.tracks.get(i)).map(describe);
+            a11y::list(&lresp, &format!("Tracks, {n}"), current.as_deref());
             if let Some(i) = nav.moved_to {
                 self.libv.sel_track = Some(self.libv.tracks[i].id);
             }
@@ -327,8 +353,9 @@ impl App {
                     if menu_row == Some(i) {
                         super::open_row_menu(&resp);
                     }
-                    let p = ui.painter();
                     let sel = self.libv.sel_track == Some(t.id);
+                    a11y::row(&resp, &describe(t), sel);
+                    let p = ui.painter();
                     let playing = core.current.and_then(|c| core.playlist.get(c)).map(|e| e.path.to_string_lossy() == t.path).unwrap_or(false);
                     if sel {
                         p.rect_filled(r, 0.0, SELECT);
@@ -577,6 +604,7 @@ impl App {
 
 fn list_row(ui: &mut Ui, text: &str, selected: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::click());
+    a11y::row(&resp, text, selected);
     let p = ui.painter();
     if selected {
         p.rect_filled(r, 2.0, SELECT);
