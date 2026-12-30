@@ -14,14 +14,15 @@ adb wait-for-device
 adb install -r -g "$APK" # -g grants the media permissions, so no dialog covers the app
 adb logcat -c
 adb shell am start -W -n "$PKG/android.app.NativeActivity"
-sleep 25
+WAIT=${SMOKE_WAIT:-25}
+sleep "$WAIT"
 adb exec-out screencap -p >"$OUT/screen.png" || true
 adb logcat -d >"$OUT/logcat.txt" || true
 adb shell dumpsys window >"$OUT/window.txt" || true
 
 pid=$(adb shell pidof "$PKG" | tr -d '\r' || true)
 if [ -z "$pid" ]; then
-  echo "::error::RustyAmp is not running 25 s after launch"
+  echo "::error::RustyAmp is not running $WAIT s after launch"
   grep -E -A20 "FATAL EXCEPTION|Fatal signal|$PKG" "$OUT/logcat.txt" | tail -n 120 || true
   exit 1
 fi
