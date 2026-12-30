@@ -102,6 +102,21 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 /// Open a GET request and return the stream positioned at the start of the body.
+/// What to tell people when a tuner accepts the connection but never sends anything.
+pub const NO_DATA: &str = "the tuner isn't sending anything. HDHomeRun tuners only stream to devices on their own network: check this device is on the same Wi-Fi as the tuner";
+
+/// Last live stream that connected but sent no data (URL, message), for the player to report.
+static STREAM_ERROR: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Take the error recorded for `url` by a live stream that sent nothing, if any.
+pub fn take_stream_error(url: &str) -> Option<String> {
+    let mut e = STREAM_ERROR.lock();
+    if e.as_ref().is_some_and(|(u, _)| u == url) {
+        return e.take().map(|(_, m)| m);
+    }
+    None
+}
+
 fn http_open(url: &str, timeout: Duration) -> Result<TcpStream> {
     let u = parse_url(url)?;
     let addr = resolve(&u.host, u.port)?;
@@ -112,8 +127,13 @@ fn http_open(url: &str, timeout: Duration) -> Result<TcpStream> {
     let mut head = Vec::new();
     let mut b = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
-        if s.read(&mut b)? == 0 {
-            break;
+        match s.read(&mut b) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if head.is_empty() && matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                return Err(anyhow!(NO_DATA));
+            }
+            Err(e) => return Err(e.into()),
         }
         head.push(b[0]);
         if head.len() > 16384 {
@@ -637,7 +657,12 @@ pub fn subscribe(url: &str) -> Result<Receiver<Chunk>> {
         let started = Instant::now();
         loop {
             let n = match stream.read(&mut buf) {
-                Ok(0) | Err(_) => break,
+                Ok(0) | Err(_) => {
+                    if first {
+                        *STREAM_ERROR.lock() = Some((key.clone(), NO_DATA.to_string()));
+                    }
+                    break;
+                }
                 Ok(n) => n,
             };
             if first {

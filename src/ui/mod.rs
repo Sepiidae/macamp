@@ -1097,6 +1097,14 @@ impl App {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::BLACK);
         let Some(v) = &core.video else {
+            if let Some(err) = core.engine.error() {
+                // e.g. a live channel that couldn't be tuned: say why, wrapped to fit
+                let mut job = egui::text::LayoutJob::simple(format!("Couldn't play this: {err}"), FontId::proportional(16.0), Color32::from_rgb(0xff, 0x90, 0x70), rect.width() * 0.8);
+                job.halign = egui::Align::Center;
+                let g = p.layout_job(job);
+                p.galley(pos2(rect.center().x, rect.center().y - g.rect.height() / 2.0), g, Color32::WHITE);
+                return;
+            }
             p.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
