@@ -323,7 +323,7 @@ impl App {
                         if resp.clicked() {
                             nv.selected = Some(it.id.clone());
                         }
-                        if resp.double_clicked() {
+                        if super::activated(&resp) {
                             if it.kind == Kind::Folder {
                                 open = Some((server.clone(), it.id.clone(), it.title.clone()));
                             } else if let Some(e) = it.entry() {

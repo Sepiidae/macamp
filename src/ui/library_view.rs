@@ -336,7 +336,7 @@ impl App {
                         p.with_clip_rect(cr).text(cr.left_center(), Align2::LEFT_CENTER, c, font.clone(), if k == 6 { ACCENT } else { col });
                         x += widths[k];
                     }
-                    if resp.double_clicked() {
+                    if super::activated(&resp) {
                         action = Some((i, "play_from"));
                     } else if resp.clicked() {
                         self.libv.sel_track = Some(t.id);
