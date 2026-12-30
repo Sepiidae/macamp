@@ -574,6 +574,16 @@ impl Core {
         if self.state != PlayState::Playing || !self.engine.finished() {
             return;
         }
+        // A live channel that failed (no free tuner, tuner not sending): stop and say why
+        // instead of silently moving on to the next item.
+        if self.current_is_stream() {
+            let url = self.current.and_then(|c| self.playlist.get(c)).map(|e| e.path.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(e) = crate::tv::take_stream_error(&url).or_else(|| self.engine.error()) {
+                self.stop();
+                self.engine.set_error(e);
+                return;
+            }
+        }
         if self.engine.error().is_some() {
             self.fail_streak += 1;
         } else {

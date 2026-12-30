@@ -354,7 +354,8 @@ impl FfmpegSource {
                 cmd.arg("-i").arg(p);
             }
             Input::Url(u) => {
-                cmd.args(["-nostdin", "-reconnect", "1", "-reconnect_streamed", "1", "-i"]).arg(u);
+                // give up on a server that stops sending (15 s) instead of waiting forever
+                cmd.args(["-nostdin", "-rw_timeout", "15000000", "-reconnect", "1", "-reconnect_streamed", "1", "-i"]).arg(u);
             }
             Input::Live(u) => {
                 let rx = crate::tv::subscribe(u)?;

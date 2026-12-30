@@ -194,6 +194,11 @@ impl Engine {
         self.shared.error.lock().clone()
     }
 
+    /// Report a problem to the user (shown until the next track loads).
+    pub fn set_error(&self, e: String) {
+        *self.shared.error.lock() = Some(e);
+    }
+
     /// True once the requested track has been fully decoded and played out.
     pub fn finished(&self) -> bool {
         self.shared.loaded_gen.load(Ordering::SeqCst) == self.requested_gen
