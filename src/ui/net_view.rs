@@ -35,6 +35,7 @@ pub struct NetView {
     items: Vec<Item>,
     browse: Option<Slot<Result<Vec<Item>, String>>>,
     queue: Option<Slot<Queued>>,
+    pending: Option<Slot<Result<(Server, String, String), String>>>,
     filter: String,
     selected: Option<String>,
     status: String,
@@ -71,6 +72,17 @@ impl NetView {
         self.browse = Some(spawn(move || crate::dlna::browse(&server, &id, 5000).map_err(|e| e.to_string())));
     }
 
+    /// Open a server folder from outside the tab (MCP `player_show`): the server is looked up by
+    /// name or id, and the folder's title fetched, in the background.
+    pub fn request_open(&mut self, server: String, folder: String) {
+        self.status = format!("Opening {server}…");
+        self.pending = Some(spawn(move || {
+            let s = crate::dlna::find_server(&server).map_err(|e| e.to_string())?;
+            let title = if folder == "0" { s.name.clone() } else { crate::dlna::metadata(&s, &folder).map(|m| m.title).unwrap_or_else(|_| folder.clone()) };
+            Ok((s, folder, title))
+        }));
+    }
+
     fn queue_folder(&mut self, id: String, replace: bool, play: bool) {
         let Some(server) = self.server.clone() else { return };
         if self.queue.is_some() {
@@ -104,6 +116,22 @@ impl App {
             nv.start_discovery();
         }
         // ---- collect background results ----
+        if let Some(r) = nv.pending.as_ref().and_then(|j| j.lock().take()) {
+            nv.pending = None;
+            match r {
+                Ok((s, folder, title)) => {
+                    if !nv.servers.iter().any(|x| x.id == s.id) {
+                        nv.servers.push(s.clone());
+                    }
+                    if folder != "0" {
+                        nv.path = vec![("0".into(), s.name.clone())];
+                        nv.server = Some(s.clone());
+                    }
+                    nv.open(s, folder, title);
+                }
+                Err(e) => nv.status = e,
+            }
+        }
         if let Some(r) = nv.discover.as_ref().and_then(|j| j.lock().take()) {
             nv.discover = None;
             let (servers, shares) = r;

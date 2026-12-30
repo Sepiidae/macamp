@@ -7,6 +7,26 @@ drive all of it.
 
 Runs on macOS, Windows and Linux.
 
+![RustyAmp playing a playlist with the Nebula Drift visualization](docs/screenshots/hero.jpg)
+
+## Screenshots
+
+**Visualizations**: ten full-size presets that react to the music (Kaleidoscope, Hyperspace
+Tunnel, Radial Burst and Liquid Plasma shown), plus a mini spectrum or oscilloscope in the player.
+
+![Four visualization presets](docs/screenshots/visualizers.jpg)
+
+| | |
+|---|---|
+| ![Classic .wsz skin](docs/screenshots/classic-skin.jpg) | ![Video playback](docs/screenshots/video.jpg) |
+| **Classic skins**: load any Winamp 2.x `.wsz` skin (shown: the bundled *Neon Arcade*). | **Video**: MP4, MKV, MOV and more, synced to the audio clock. |
+| ![Music library](docs/screenshots/library.png) | ![Live TV channel grid](docs/screenshots/live-tv.png) |
+| **Library**: browse by artist, genre and album; search, tag editing, organize files. | **Live TV**: HDHomeRun tuners are found automatically; click a channel to watch. |
+| ![Network media browser](docs/screenshots/network.png) | |
+| **Network**: browse and play DLNA/UPnP media servers; open SMB/NFS shares. | |
+
+<sub>Screenshots use generated demo content: the music, video, TV lineup and media server are made up.</sub>
+
 ## Features
 
 - **The intro**: on first launch RustyAmp plays its own six-second startup clip, *"RustyAmp:

@@ -313,8 +313,17 @@ fn multicast_sockets() -> Vec<UdpSocket> {
     out
 }
 
+/// `RUSTYAMP_LAN=off` turns off searching the network (SSDP, mDNS, HDHomeRun broadcasts):
+/// only devices saved from earlier searches are used. For tests, demos and screenshots.
+pub fn lan_off() -> bool {
+    std::env::var("RUSTYAMP_LAN").is_ok_and(|v| v.eq_ignore_ascii_case("off") || v == "0")
+}
+
 /// Find UPnP media servers. Takes about `wait` (2.5 s is plenty for most networks).
 pub fn discover(wait: Duration) -> Vec<Server> {
+    if lan_off() {
+        return known_servers();
+    }
     let mut locations: Vec<String> = Vec::new();
     let sockets = multicast_sockets();
     for round in 0..2 {
@@ -737,6 +746,9 @@ fn parse_dns(msg: &[u8], out: &mut DnsAnswers) -> Option<()> {
 
 /// Find SMB, NFS and AFP shares announced with Bonjour / Avahi.
 pub fn discover_shares(wait: Duration) -> Vec<Share> {
+    if lan_off() {
+        return vec![];
+    }
     let names: Vec<&str> = SHARE_SERVICES.iter().map(|s| s.0).collect();
     let q = dns_query(&names);
     let mut answers = DnsAnswers::default();

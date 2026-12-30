@@ -1076,6 +1076,9 @@ impl eframe::App for App {
         if let Some(t) = core.ui_tab_request.take() {
             self.tab = t;
         }
+        if let Some((server, folder)) = core.ui_net_request.take() {
+            self.net.request_open(server, folder);
+        }
         if core.library_changed {
             core.library_changed = false;
             self.libv.dirty = true;
