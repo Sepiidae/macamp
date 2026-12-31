@@ -1214,13 +1214,15 @@ impl App {
                         self.core.lock().play_intro();
                         ui.close();
                     }
-                    if ui.button("Check for updates…").clicked() {
-                        self.show_update = true;
-                        self.start_update_check();
-                    }
-                    let mut auto = crate::update::auto_check_enabled();
-                    if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
-                        crate::update::set_auto_check(auto);
+                    if !cfg!(feature = "store") {
+                        if ui.button("Check for updates…").clicked() {
+                            self.show_update = true;
+                            self.start_update_check();
+                        }
+                        let mut auto = crate::update::auto_check_enabled();
+                        if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
+                            crate::update::set_auto_check(auto);
+                        }
                     }
                     ui.separator();
                     self.text_size_menu(ui, core);

@@ -157,6 +157,8 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUNDLETOOL_VERSION: 1.18.3
+          BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           if [ -n "$KEYSTORE_B64" ]; then
@@ -168,10 +170,19 @@ jobs:
           fi
           packaging/android/build-apk.sh arm64-v8a
           packaging/android/build-apk.sh x86_64
+          # Google Play bundle (store build: no self-update), signed with the same key as the
+          # upload key. Kept as a workflow artifact for uploading to Play Console, not published.
+          curl -fsSLo "$RUNNER_TEMP/bundletool.jar" "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          BUNDLETOOL="$RUNNER_TEMP/bundletool.jar" packaging/android/build-apk.sh --bundle arm64-v8a x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: rustyamp-android
           path: dist/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle
+          path: dist/*.aab
 
   release:
     needs: [build, build-el9, build-android]
@@ -184,6 +195,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: rustyamp-* # not play-bundle: that one goes to Play Console, not the release
           merge-multiple: true
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
