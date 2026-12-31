@@ -1,39 +1,39 @@
 {
-  "version": "0.5.0",
-  "notes": "## What's Changed\n* Add screenshots to the README by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/11\n* Use RustyAmp's icon for the window and Dock by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/14\n* Run RustyAmp on Android by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/15\n* Open and play list rows with a single tap on Android by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/18\n* Add community health files by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/20\n* Show closed captions and subtitles for live TV and video files by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/28\n* Reopen the audio output when it fails or stalls by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/31\n* Explain when a live TV tuner sends nothing by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/32\n* Add a text size setting by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/33\n* Reduce motion and flashing; visuals off by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/34\n* Classic skin contrast and readable text option by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/35\n* Keyboard focus navigation by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/36\n* Describe custom-drawn controls to screen readers by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/37\n* CI: x86_64 Android emulator smoke test by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/39\n* Android: don't freeze when the configuration changes during launch by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/42\n* Android: TalkBack support through AccessKit by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/38\n* Release 0.5.0 by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/44\n\n\n**Full Changelog**: https://github.com/Sepiidae/rustyamp/compare/v0.4.0...v0.5.0\n",
-  "pub_date": "2026-12-31T15:00:48Z",
+  "version": "0.5.1",
+  "notes": "## What's Changed\n* Add a Sponsor button and a Support RustyAmp menu item by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/52\n* Build a Google Play app bundle by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/53\n* Release 0.5.1 by @Sepiidae in https://github.com/Sepiidae/rustyamp/pull/55\n\n\n**Full Changelog**: https://github.com/Sepiidae/rustyamp/compare/v0.5.0...v0.5.1\n",
+  "pub_date": "2026-12-31T16:49:30Z",
   "platforms": {
     "windows-x86_64-msi": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-windows-x86_64.msi",
-      "sha256": "cf3b076f81af4a75f815aa155387f2fd70275a1b59d663a9a186f5a49515c32d"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-windows-x86_64.msi",
+      "sha256": "f83a16752f878d2d7944765a79b8efccd710c0516f4b62175c2f9731dc023970"
     },
     "macos-aarch64-dmg": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-macos-arm64.dmg",
-      "sha256": "6e240fcbf1078993fe384fb9fea2773396a00fb3bab0524dabd85a4cb9fc0298"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-macos-arm64.dmg",
+      "sha256": "3e9354c350263407d290f163e799d630f7e79810e3b8faac5cf3e5883722afaf"
     },
     "macos-x86_64-dmg": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-macos-x86_64.dmg",
-      "sha256": "0f5f9878a14602fd6c7b8be990f037054b0b5538e3804b6e8a4050e3682e208a"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-macos-x86_64.dmg",
+      "sha256": "30cdcbc3eb63a25ed26477f1c8950af3c517b722a8355cf90f99df1b76127ce1"
     },
     "linux-x86_64-deb": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-linux-x86_64.deb",
-      "sha256": "574b29bb28ec6d220d6b87959d1c80232d7a0a9ad42e6875cf75950a04c03b99"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-linux-x86_64.deb",
+      "sha256": "f4461146d475f4fdf238698caf3037bd3c374fbdfc065d4c8f16925ad7b6146b"
     },
     "linux-x86_64-rpm": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-el9-x86_64.rpm",
-      "sha256": "784fab5e55fb01bdb01037571a44c9e69549cbca31fa8a2399ca38b4c9c621cb"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-el9-x86_64.rpm",
+      "sha256": "183894a45bd3e510d427d82cb0f850a48f2a61f13dd35c84499e8d046f6afa89"
     },
     "linux-x86_64-tar": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-linux-x86_64.tar.gz",
-      "sha256": "890933971a62bb096d35b884abcec9b1cd019ff6b0030728d2b8f02f0c402257"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-linux-x86_64.tar.gz",
+      "sha256": "4863f755fd0692917e3306d2fbabf239ccbe21dbf32c44822b01ae23b6bcf9b1"
     },
     "android-aarch64-apk": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-android-arm64.apk",
-      "sha256": "fce01f5a9248dec97f9e0a8ddaac768050a45b7f078dfde51eeebd38c5a18f61"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-android-arm64.apk",
+      "sha256": "6df90f02038a17812f78bf71b3da568bd76a0c94180a817183a488a2f2ba7828"
     },
     "android-x86_64-apk": {
-      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.0/rustyamp-android-x86_64.apk",
-      "sha256": "afbf085ef66be9470e4cff7d6495377013c0f3a3739a965191f711c0a4fc3e0d"
+      "url": "https://github.com/Sepiidae/rustyamp/releases/download/v0.5.1/rustyamp-android-x86_64.apk",
+      "sha256": "2cb14b9fed07ef543b233761ed6ce8763b63755afa01aa6db523e2da678d409b"
     }
   }
 }

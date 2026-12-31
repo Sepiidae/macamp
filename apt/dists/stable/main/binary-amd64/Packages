@@ -73,3 +73,28 @@ Description: A classic-style media player with library management, visualization
  visualizations and classic skins, an equalizer, HDHomeRun live TV, a web remote
  and a Model Context Protocol server for local AI assistants.
 
+Package: rustyamp
+Architecture: amd64
+Version: 0.5.1-1
+Priority: optional
+Section: sound
+Maintainer: RustyAmp contributors
+Installed-Size: 21373
+Provides: macamp
+Depends: libasound2 (>= 1.0.29), libc6 (>= 2.35)
+Recommends: ffmpeg
+Conflicts: macamp
+Replaces: macamp
+Filename: pool/main/r/rustyamp/rustyamp_0.5.1_amd64.deb
+Size: 6889692
+MD5sum: 35aff18e93195af4b475cadb2c7f460e
+SHA1: 4f2d19c99c16ca4423d6739d369ee5adb61fcf32
+SHA256: f4461146d475f4fdf238698caf3037bd3c374fbdfc065d4c8f16925ad7b6146b
+SHA512: 691ce35fcd90967e988153cb76c3332cbe8f1f58e1eae4c97353ef830c42b67c38325425a36b9ee6c7891850435cc2e146fb26f2d8de165e6cf696460806c83a
+Homepage: https://github.com/Sepiidae/rustyamp
+Description: A classic-style media player with library management, visualizations and an MCP
+ server
+ A classic-style music and video player: library management, Winamp-style
+ visualizations and classic skins, an equalizer, HDHomeRun live TV, a web remote
+ and a Model Context Protocol server for local AI assistants.
+
