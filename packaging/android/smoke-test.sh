@@ -77,8 +77,14 @@ echo "destroy: RustyAmp exited cleanly and started again (pid $pid)"
 
 if [ "${SMOKE_A11Y:-}" = 1 ]; then
   # The accessibility tree, read the way an accessibility service does.
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb shell cat /sdcard/ui.xml >"$OUT/ui.xml" 2>/dev/null || true
+  # AccessKit builds the tree on the first query and sends it a frame later (TalkBack is told when
+  # it arrives), so a one-off dump can see only the empty host view: try a few times.
+  for _ in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb shell cat /sdcard/ui.xml >"$OUT/ui.xml" 2>/dev/null || true
+    grep -q '"Shuffle"' "$OUT/ui.xml" && break
+    sleep 2
+  done
   for name in Shuffle Equalizer Playlist Skins; do
     if ! grep -q "\"$name\"" "$OUT/ui.xml"; then
       echo "::error::the accessibility tree has no \"$name\" control (see ui.xml)"
