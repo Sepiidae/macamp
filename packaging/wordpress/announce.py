@@ -16,6 +16,7 @@ The release notes (GitHub's markdown) are rendered to HTML with GitHub's markdow
 Running it again for the same tag does nothing: the post's slug is checked first.
 """
 import json
+import re
 import os
 import subprocess
 import sys
@@ -57,6 +58,13 @@ def render_markdown(text, repo):
         from html import escape
         return "<pre>" + escape(text) + "</pre>"
     return r.stdout
+
+
+def one_line(html):
+    """The host's firewall rejects (HTTP 500) a post with a newline between tags, so send the
+    content on one line, keeping line breaks inside <pre> as character references."""
+    parts = re.split(r"(<pre[\s>].*?</pre>)", html, flags=re.S)
+    return "".join(p.replace("\n", "&#10;") if p.startswith("<pre") else p.replace("\n", "") for p in parts)
 
 
 def public_json(url):
@@ -135,7 +143,7 @@ def main():
         "post_status": status,
         "post_title": f"RustyAmp {version} released",
         "post_name": slug,
-        "post_content": content,
+        "post_content": one_line(content),
         "post_excerpt": f"RustyAmp {version}, the free and open-source skinnable media player with live TV, is out.",
         "terms": {"category": [int(cat)]},
         "comment_status": "closed",
