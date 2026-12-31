@@ -46,6 +46,12 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
 #[cfg(target_os = "android")]
 pub fn run_android(app: android_activity::AndroidApp) -> anyhow::Result<()> {
     let (core, ctx_slot) = start_core(vec![])?;
+    let core2 = core.clone();
+    crate::android::on_destroy(move || {
+        if let Some(c) = core2.try_lock_for(std::time::Duration::from_secs(2)) {
+            c.save_settings();
+        }
+    });
     let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     run_with(core, ctx_slot, options)
 }
