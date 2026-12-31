@@ -138,6 +138,10 @@ fn android_main(app: AndroidApp) {
     if let Err(e) = crate::ui::run_android(app) {
         log::error!("UI exited with error: {e:#}");
     }
+    // eframe runs once per process: a second activity in this process (Android creates the new
+    // one before destroying the old, e.g. on a relaunch) gets "EventLoop can't be recreated" and
+    // would sit frozen. Exit instead, so Android starts the activity again in a fresh process.
+    destroyed();
 }
 
 /// Send stdout and stderr (eprintln!, panics before the logger) to logcat.
