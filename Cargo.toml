@@ -118,3 +118,5 @@ macamp = "*"
 # accesskit_winit with NativeActivity support on Android (see vendor/accesskit_winit/PATCHED.md).
 [patch.crates-io]
 accesskit_winit = { path = "vendor/accesskit_winit" }
+# accesskit_android that doesn't abort when accessibility turns off (vendor/accesskit_android/PATCHED.md).
+accesskit_android = { path = "vendor/accesskit_android" }
