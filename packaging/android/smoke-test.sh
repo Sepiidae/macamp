@@ -59,22 +59,6 @@ for n in $(seq 1 "$LAUNCHES"); do
   echo "launch $n: RustyAmp is running (pid $pid) and its window has focus"
 done
 
-# Destroying the activity (Back, a relaunch) used to freeze the app. Starting it with
-# NEW_TASK|CLEAR_TASK finishes the running activity and starts a new one: RustyAmp should save,
-# exit and come back in a fresh process.
-n=destroy
-adb logcat -c
-adb shell am start -W -f 0x10008000 -n "$PKG/android.app.NativeActivity"
-sleep 25
-adb logcat -d >"$OUT/logcat-destroy.txt" || true
-adb shell dumpsys window >"$OUT/window.txt" || true
-pid=$(adb shell pidof "$PKG" | tr -d '\r' || true)
-grep -F "activity destroyed; saving and exiting" "$OUT/logcat-destroy.txt" || fail "RustyAmp didn't exit when its activity was destroyed"
-if grep -E "ANR in $PKG" "$OUT/logcat-destroy.txt"; then fail "RustyAmp stopped responding when destroyed"; fi
-[ -n "$pid" ] || fail "RustyAmp didn't start again after being destroyed"
-grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null || fail "RustyAmp's window doesn't have focus after being destroyed"
-echo "destroy: RustyAmp exited cleanly and started again (pid $pid)"
-
 if [ "${SMOKE_A11Y:-}" = 1 ]; then
   # The accessibility tree, read the way an accessibility service does.
   # AccessKit builds the tree on the first query and sends it a frame later (TalkBack is told when
@@ -94,3 +78,25 @@ if [ "${SMOKE_A11Y:-}" = 1 ]; then
   done
   echo "Accessibility tree: $(grep -o '<node ' "$OUT/ui.xml" | wc -l | tr -d ' ') nodes"
 fi
+
+# Destroying the activity (Back, a relaunch) used to freeze the app. Starting it with
+# NEW_TASK|CLEAR_TASK finishes the running activity and starts a new one: RustyAmp should save,
+# exit and come back in a fresh process.
+n=destroy
+adb logcat -c
+adb shell am start -W -f 0x10008000 -n "$PKG/android.app.NativeActivity"
+sleep 25
+adb logcat -d >"$OUT/logcat-destroy.txt" || true
+adb shell dumpsys window >"$OUT/window.txt" || true
+pid=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+grep -F "activity destroyed; saving and exiting" "$OUT/logcat-destroy.txt" || fail "RustyAmp didn't exit when its activity was destroyed"
+if grep -E "ANR in $PKG" "$OUT/logcat-destroy.txt"; then fail "RustyAmp stopped responding when destroyed"; fi
+[ -n "$pid" ] || fail "RustyAmp didn't start again after being destroyed"
+grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null || fail "RustyAmp's window doesn't have focus after being destroyed"
+sleep 15
+adb logcat -d >"$OUT/logcat-destroy.txt" || true
+adb shell dumpsys window >"$OUT/window.txt" || true
+pid2=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+[ "$pid2" = "$pid" ] || { pid=$pid2; fail "RustyAmp didn't stay up after restarting (pid $pid, then '$pid2')"; }
+grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null || fail "RustyAmp lost focus after restarting"
+echo "destroy: RustyAmp exited cleanly and started again (pid $pid)"
