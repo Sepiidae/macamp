@@ -89,14 +89,12 @@ pub fn list(r: &Response, name: &str, current: Option<&str>) {
         i.current_text_value = current.map(str::to_string);
         i
     });
-    #[cfg(not(target_os = "android"))]
     r.ctx.accesskit_node_builder(r.id, |b| b.set_role(eframe::egui::accesskit::Role::ListBox));
 }
 
 /// A row of a list.
 pub fn row(r: &Response, name: &str, selected: bool) {
     r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, selected, name));
-    #[cfg(not(target_os = "android"))]
     r.ctx.accesskit_node_builder(r.id, |b| {
         b.set_role(eframe::egui::accesskit::Role::ListBoxOption);
         b.set_selected(selected);
@@ -104,7 +102,7 @@ pub fn row(r: &Response, name: &str, selected: bool) {
     });
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use eframe::egui::{self, accesskit::Role, vec2, Sense};
