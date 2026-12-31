@@ -59,6 +59,27 @@ for n in $(seq 1 "$LAUNCHES"); do
   echo "launch $n: RustyAmp is running (pid $pid) and its window has focus"
 done
 
+# Destroying the activity (Back, a relaunch) used to freeze the app: with "Don't keep
+# activities" on, Home destroys it, so it should save, exit and start again cleanly.
+n=destroy
+adb shell settings put global always_finish_activities 1
+adb logcat -c
+adb shell input keyevent KEYCODE_HOME
+sleep 8
+adb logcat -d >"$OUT/logcat-destroy.txt" || true
+adb shell settings put global always_finish_activities 0
+if ! grep -F "activity destroyed; saving and exiting" "$OUT/logcat-destroy.txt"; then
+  pid=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+  fail "RustyAmp didn't exit when its activity was destroyed"
+fi
+if grep -E "ANR in $PKG" "$OUT/logcat-destroy.txt"; then fail "RustyAmp stopped responding when destroyed"; fi
+adb shell am start -W -n "$PKG/android.app.NativeActivity"
+sleep 20
+adb shell dumpsys window >"$OUT/window.txt" || true
+pid=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null || fail "RustyAmp didn't come back after being destroyed"
+echo "destroy: RustyAmp exited cleanly and started again (pid $pid)"
+
 if [ "${SMOKE_A11Y:-}" = 1 ]; then
   # The accessibility tree, read the way an accessibility service does.
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
