@@ -326,6 +326,12 @@ One-time setup:
 To release: bump `version` in `Cargo.toml`, commit, then tag `v<version>` and push the tag. The
 workflow refuses a tag that doesn't match `Cargo.toml`.
 
+## Support RustyAmp
+
+RustyAmp is free and open source. If you enjoy it, you can support its development through
+[GitHub Sponsors](https://github.com/sponsors/Sepiidae) (also in the ☰ menu: **Support RustyAmp…**).
+Bug reports, ideas and pull requests help just as much: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 MIT

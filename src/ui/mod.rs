@@ -1226,6 +1226,13 @@ impl App {
                     self.text_size_menu(ui, core);
                     self.motion_menu(ui, core);
                     ui.separator();
+                    // Store builds leave it out: app stores require their own payment system.
+                    if !cfg!(feature = "store") && ui.button("♥ Support RustyAmp…").on_hover_text(crate::util::SPONSOR_URL).clicked() {
+                        if let Err(e) = crate::util::open_url(crate::util::SPONSOR_URL) {
+                            self.toast(format!("{e:#}"));
+                        }
+                        ui.close();
+                    }
                     ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
                 });
                 if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)

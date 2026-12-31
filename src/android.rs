@@ -177,6 +177,20 @@ fn with_activity<T>(f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> jni::errors::R
     Ok(r?)
 }
 
+/// Open a web page in the browser (ACTION_VIEW).
+pub fn open_url(url: &str) -> anyhow::Result<()> {
+    with_activity(|env, act| {
+        let s = env.new_string(url)?;
+        let uri = env
+            .call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[(&s).into()])?
+            .l()?;
+        let action = env.new_string("android.intent.action.VIEW")?;
+        let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;Landroid/net/Uri;)V", &[(&action).into(), (&uri).into()])?;
+        env.call_method(act, "startActivity", "(Landroid/content/Intent;)V", &[(&intent).into()])?;
+        Ok(())
+    })
+}
+
 /// Where Android unpacked lib/<abi>/*.so, including the bundled ffmpeg and ffprobe programs.
 fn native_library_dir() -> anyhow::Result<String> {
     with_activity(|env, act| {
