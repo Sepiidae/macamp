@@ -11,19 +11,20 @@ Environment:
   WP_STATUS         publish (default) or draft
   GITHUB_REPOSITORY owner/name (set by GitHub Actions)
 
-It uses XML-RPC, because some hosts strip the Authorization header the REST API needs.
+It uses the REST API with an application password. (The site's host must pass the Authorization
+header to PHP; on Apache: SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1 in .htaccess.)
 The release notes (GitHub's markdown) are rendered to HTML with GitHub's markdown API (gh).
 Running it again for the same tag does nothing: the post's slug is checked first.
 """
+import base64
 import json
-import re
 import os
 import subprocess
 import sys
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
-import xmlrpc.client
 
 ASSETS = [
     ("macOS (Apple silicon)", "rustyamp-macos-arm64.dmg"),
@@ -35,14 +36,20 @@ ASSETS = [
 ]
 
 
-def call(fn, *args, tries=6):
-    """The host answers 500 for a while after a burst of requests: back off and retry."""
+def api(method, path, body=None, tries=6):
+    """Call the WordPress REST API with the application password; retry on 5xx."""
+    site = os.environ["WP_URL"].rstrip("/")
+    auth = base64.b64encode(f"{os.environ['WP_USER']}:{os.environ['WP_APP_PASSWORD']}".encode()).decode()
+    data = json.dumps(body).encode() if body is not None else None
     for i in range(tries):
+        req = urllib.request.Request(f"{site}/wp-json/wp/v2/{path}", data=data, method=method,
+                                     headers={"Authorization": "Basic " + auth, "Content-Type": "application/json"})
         try:
-            return fn(*args)
-        except xmlrpc.client.ProtocolError as e:
-            if e.errcode < 500 or i == tries - 1:
-                raise
+            with urllib.request.urlopen(req, timeout=60) as f:
+                return json.load(f)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == tries - 1:
+                raise SystemExit(f"{method} {path}: HTTP {e.code}: {e.read()[:300].decode(errors='replace')}")
             time.sleep(20 * (i + 1))
 
 
@@ -60,25 +67,12 @@ def render_markdown(text, repo):
     return r.stdout
 
 
-def one_line(html):
-    """The host's firewall rejects (HTTP 500) a post with a newline between tags, so send the
-    content on one line, keeping line breaks inside <pre> as character references."""
-    parts = re.split(r"(<pre[\s>].*?</pre>)", html, flags=re.S)
-    return "".join(p.replace("\n", "&#10;") if p.startswith("<pre") else p.replace("\n", "") for p in parts)
-
-
-def public_json(url):
-    with urllib.request.urlopen(url, timeout=30) as f:
-        return json.load(f)
-
-
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     tag = sys.argv[1]
     notes = open(sys.argv[2], encoding="utf-8").read() if len(sys.argv) > 2 and os.path.exists(sys.argv[2]) else ""
     site = os.environ["WP_URL"].rstrip("/")
-    user, pw = os.environ["WP_USER"], os.environ["WP_APP_PASSWORD"]
     cat_slug = os.environ.get("WP_CATEGORY", "software")
     status = os.environ.get("WP_STATUS", "publish")
     repo = os.environ.get("GITHUB_REPOSITORY", "Sepiidae/rustyamp")
@@ -87,27 +81,18 @@ def main():
     rel = f"https://github.com/{repo}/releases/tag/{tag}"
     dl = f"https://github.com/{repo}/releases/download/{tag}"
 
-    s = xmlrpc.client.ServerProxy(f"{site}/xmlrpc.php")
+    q = urllib.parse.quote
+    existing = api("GET", f"posts?slug={q(slug)}&status=publish,future,draft,pending,private&context=edit&_fields=id,status")
+    if existing:
+        print(f"already announced ({existing[0]['status']}): {slug}")
+        return
 
-    recent = call(s.wp.getPosts, 1, user, pw, {"post_type": "post", "number": 50, "post_status": "any"}, ["post_name", "post_title", "post_status"])
-    for p in recent:
-        if p.get("post_name") == slug or p.get("post_title") == f"RustyAmp {version} released":
-            print(f"already announced ({p.get('post_status')}): {slug}")
-            return
-
-    terms = call(s.wp.getTerms, 1, user, pw, "category")
-    cat = next((t["term_id"] for t in terms if t["slug"] == cat_slug), None)
-    if cat is None:
-        cat = call(s.wp.newTerm, 1, user, pw, {"taxonomy": "category", "name": cat_slug.title(), "slug": cat_slug})
+    cats = api("GET", f"categories?slug={q(cat_slug)}&_fields=id")
+    cat = cats[0]["id"] if cats else api("POST", "categories", {"name": cat_slug.title(), "slug": cat_slug})["id"]
 
     # The screenshot uploaded with the first announcement, if there is one.
-    thumb = None
-    try:
-        media = public_json(f"{site}/wp-json/wp/v2/media?search=rustyamp-hero&_fields=id,source_url")
-        if media:
-            thumb = media[0]["id"]
-    except Exception:
-        pass
+    media = api("GET", "media?search=rustyamp-hero&_fields=id")
+    thumb = media[0]["id"] if media else None
 
     links = "".join(f'<li><a href="{dl}/{f}">{label}</a></li>' for label, f in ASSETS)
     content = f"""<!-- wp:paragraph -->
@@ -139,18 +124,17 @@ def main():
 <!-- /wp:paragraph -->
 """
     post = {
-        "post_type": "post",
-        "post_status": status,
-        "post_title": f"RustyAmp {version} released",
-        "post_name": slug,
-        "post_content": one_line(content),
-        "post_excerpt": f"RustyAmp {version}, the free and open-source skinnable media player with live TV, is out.",
-        "terms": {"category": [int(cat)]},
+        "status": status,
+        "title": f"RustyAmp {version} released",
+        "slug": slug,
+        "content": content,
+        "excerpt": f"RustyAmp {version}, the free and open-source skinnable media player with live TV, is out.",
+        "categories": [cat],
         "comment_status": "closed",
     }
     if thumb:
-        post["post_thumbnail"] = int(thumb)
-    pid = call(s.wp.newPost, 1, user, pw, post)
+        post["featured_media"] = thumb
+    pid = api("POST", "posts", post)["id"]
     print(f"posted {status}: {site}/?p={pid}")
 
 
