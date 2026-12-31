@@ -33,6 +33,28 @@ fail() {
   exit 1
 }
 
+check_a11y() {
+  [ "${SMOKE_A11Y:-}" = 1 ] || return 0
+  # The accessibility tree, read the way an accessibility service does.
+  # AccessKit builds the tree on the first query and sends it a frame later (TalkBack is told when
+  # it arrives), so a one-off dump can see only the empty host view: try a few times.
+  for _ in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb shell cat /sdcard/ui.xml >"$OUT/ui.xml" 2>/dev/null || true
+    grep -q '"Shuffle"' "$OUT/ui.xml" && break
+    sleep 2
+  done
+  for name in Shuffle Equalizer Playlist Skins; do
+    if ! grep -q "\"$name\"" "$OUT/ui.xml"; then
+      echo "::error::the accessibility tree has no \"$name\" control (see ui.xml)"
+      head -c 2000 "$OUT/ui.xml"; echo
+      adb logcat -d >"$OUT/logcat-a11y.txt" || true
+      pid=$(adb shell pidof "$PKG" | tr -d '\r' || true); fail "TalkBack can't see the controls"
+    fi
+  done
+  echo "Accessibility tree: $(grep -o '<node ' "$OUT/ui.xml" | wc -l | tr -d ' ') nodes"
+}
+
 for n in $(seq 1 "$LAUNCHES"); do
   adb shell am force-stop "$PKG"
   sleep 3 # back to the launcher (portrait)
@@ -59,25 +81,7 @@ for n in $(seq 1 "$LAUNCHES"); do
   echo "launch $n: RustyAmp is running (pid $pid) and its window has focus"
 done
 
-if [ "${SMOKE_A11Y:-}" = 1 ]; then
-  # The accessibility tree, read the way an accessibility service does.
-  # AccessKit builds the tree on the first query and sends it a frame later (TalkBack is told when
-  # it arrives), so a one-off dump can see only the empty host view: try a few times.
-  for _ in 1 2 3 4 5; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb shell cat /sdcard/ui.xml >"$OUT/ui.xml" 2>/dev/null || true
-    grep -q '"Shuffle"' "$OUT/ui.xml" && break
-    sleep 2
-  done
-  for name in Shuffle Equalizer Playlist Skins; do
-    if ! grep -q "\"$name\"" "$OUT/ui.xml"; then
-      echo "::error::the accessibility tree has no \"$name\" control (see ui.xml)"
-      head -c 2000 "$OUT/ui.xml"; echo
-      exit 1
-    fi
-  done
-  echo "Accessibility tree: $(grep -o '<node ' "$OUT/ui.xml" | wc -l | tr -d ' ') nodes"
-fi
+check_a11y
 
 # Destroying the activity (Back, a relaunch) used to freeze the app. Starting it with
 # NEW_TASK|CLEAR_TASK finishes the running activity and starts a new one: RustyAmp should save,
@@ -100,3 +104,7 @@ pid2=$(adb shell pidof "$PKG" | tr -d '\r' || true)
 [ "$pid2" = "$pid" ] || { pid=$pid2; fail "RustyAmp didn't stay up after restarting (pid $pid, then '$pid2')"; }
 grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null || fail "RustyAmp lost focus after restarting"
 echo "destroy: RustyAmp exited cleanly and started again (pid $pid)"
+check_a11y
+sleep 5
+pid2=$(adb shell pidof "$PKG" | tr -d '\r' || true)
+[ "$pid2" = "$pid" ] || { adb logcat -d >"$OUT/logcat-a11y.txt" || true; fail "RustyAmp stopped after TalkBack read it (pid $pid, then '$pid2')"; }
