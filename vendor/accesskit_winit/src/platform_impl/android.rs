@@ -24,7 +24,6 @@ impl Adapter {
         action_handler: impl 'static + ActionHandler + Send,
         _deactivation_handler: impl 'static + DeactivationHandler,
     ) -> Self {
-        eprintln!("accesskit: creating Android adapter");
         let app = event_loop.android_app();
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as *mut _) }.unwrap();
         let mut env = vm.get_env().unwrap();
@@ -45,9 +44,7 @@ impl Adapter {
                 env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[]).ok()?.l().ok()
             })
             .expect("no Android view to attach AccessKit to");
-        eprintln!("accesskit: attaching to the view");
         let adapter = InjectingAdapter::new(&mut env, &view, activation_handler, action_handler);
-        eprintln!("accesskit: adapter ready");
         Self { adapter }
     }
 

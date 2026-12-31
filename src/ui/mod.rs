@@ -46,7 +46,6 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
 #[cfg(target_os = "android")]
 pub fn run_android(app: android_activity::AndroidApp) -> anyhow::Result<()> {
     let (core, ctx_slot) = start_core(vec![])?;
-    log::info!("core started; opening the window"); // temporary (#22)
     let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     run_with(core, ctx_slot, options)
 }
@@ -57,8 +56,6 @@ fn run_with(core: Arc<Mutex<Core>>, ctx_slot: Arc<Mutex<Option<egui::Context>>>,
         "RustyAmp",
         options,
         Box::new(move |cc| {
-            #[cfg(target_os = "android")]
-            log::info!("window ready; creating the app"); // temporary (#22)
             skin::setup_style(&cc.egui_ctx);
             *ctx_slot.lock() = Some(cc.egui_ctx.clone());
             Ok(Box::new(App::new(core2)))
