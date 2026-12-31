@@ -44,4 +44,18 @@ if ! grep -E "mCurrentFocus.*$PKG" "$OUT/window.txt" >/dev/null; then
   dump_stacks
   exit 1
 fi
+# SMOKE_A11Y=1: TalkBack sees the controls (AccessKit's tree, read the way an accessibility
+# service does).
+if [ "${SMOKE_A11Y:-}" = 1 ]; then
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml >"$OUT/ui.xml" 2>/dev/null || true
+  for name in Shuffle Equalizer Playlist Skins; do
+    if ! grep -q "\"$name\"" "$OUT/ui.xml"; then
+      echo "::error::the accessibility tree has no \"$name\" control (see ui.xml)"
+      head -c 2000 "$OUT/ui.xml"; echo
+      exit 1
+    fi
+  done
+  echo "Accessibility tree: $(grep -o '<node ' "$OUT/ui.xml" | wc -l | tr -d ' ') nodes"
+fi
 echo "RustyAmp is running (pid $pid) and its window has focus"
