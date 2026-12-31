@@ -18,6 +18,50 @@ use std::time::Duration;
 /// The NativeActivity's Java object (a global reference owned by android-activity).
 static ACTIVITY: OnceLock<usize> = OnceLock::new();
 static APP: OnceLock<AndroidApp> = OnceLock::new();
+static ON_DESTROY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// What to do (save settings) just before the process exits when Android destroys the activity.
+pub fn on_destroy(f: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_DESTROY.set(Box::new(f));
+}
+
+/// Android destroys the activity when the user leaves with Back, and relaunches it for some
+/// configuration changes (a rotation that lands while it is starting). NativeActivity's
+/// `onDestroy` then waits for `android_main` to return, but winit 0.30 ignores the destroy
+/// request and keeps the event loop running, so the app froze. eframe can't be started again in
+/// the same process anyway, so save and exit: a relaunch then starts in a fresh process.
+fn destroyed() -> ! {
+    log::info!("activity destroyed; saving and exiting");
+    if let Some(f) = ON_DESTROY.get() {
+        f();
+    }
+    log::logger().flush();
+    // _exit: skip atexit handlers and C++ static destructors (audio), which can block.
+    unsafe { libc::_exit(0) }
+}
+
+/// logcat logger that also notices winit's destroy notice: winit doesn't pass `onDestroy` on to
+/// the app, it only logs that it received it.
+struct Logger(android_logger::AndroidLogger);
+
+impl log::Log for Logger {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        self.0.enabled(m)
+    }
+    fn log(&self, r: &log::Record) {
+        self.0.log(r);
+        if is_destroy_notice(r.target(), &r.args().to_string()) {
+            destroyed();
+        }
+    }
+    fn flush(&self) {
+        self.0.flush()
+    }
+}
+
+fn is_destroy_notice(target: &str, msg: &str) -> bool {
+    target.starts_with("winit") && msg.contains("onDestroy")
+}
 
 /// System bar insets read from the window (left, top, right, bottom), refreshed by a thread.
 static INSETS: std::sync::Mutex<[f32; 4]> = std::sync::Mutex::new([0.0; 4]);
@@ -59,7 +103,10 @@ pub fn safe_insets_px() -> [f32; 4] {
 
 #[no_mangle]
 fn android_main(app: AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("RustyAmp"));
+    let config = android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("RustyAmp");
+    if log::set_boxed_logger(Box::new(Logger(android_logger::AndroidLogger::new(config)))).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
     std::panic::set_hook(Box::new(|p| log::error!("panic: {p}")));
     redirect_stdio();
 
