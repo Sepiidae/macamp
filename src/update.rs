@@ -176,6 +176,10 @@ pub fn check() -> Result<Option<Available>> {
 
 /// Background check for the GUI: respects the daily limit, the opt-out and a skipped version.
 pub fn check_if_due() -> Option<Available> {
+    // App-store builds are updated by the store (Google Play forbids self-updating apps).
+    if cfg!(feature = "store") {
+        return None;
+    }
     let s = load_state();
     if !s.auto_check || crate::util::now_unix() - s.last_check < CHECK_EVERY_SECS {
         return None;
