@@ -322,6 +322,13 @@ One-time setup:
    private half as the `HOMEBREW_TAP_DEPLOY_KEY` Actions secret here. Without it the release
    skips the cask with a warning. Like the update feed, the tap and the release downloads
    need to be public for people who aren't logged in.
+5. **Website announcement**: each release is posted to the project's WordPress site
+   (`packaging/wordpress/announce.py`, in the Software category, with comments closed). Set the
+   Actions variables `WP_URL` (e.g. `https://www.sepiidae.com`) and `WP_USER`, and the secret
+   `WP_APP_PASSWORD`: an application password for that user (WordPress → Users → Profile →
+   Application Passwords), which can be revoked on its own. It posts over XML-RPC, since some
+   hosts strip the header the REST API needs. Without them the release skips the post with a
+   warning, and a website failure only warns.
 
 To release: bump `version` in `Cargo.toml`, commit, then tag `v<version>` and push the tag. The
 workflow refuses a tag that doesn't match `Cargo.toml`.

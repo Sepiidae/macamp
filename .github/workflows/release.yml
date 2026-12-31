@@ -209,6 +209,19 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" notes.md > dist/latest.json
           cat dist/latest.json
           gh release upload "$GITHUB_REF_NAME" dist/latest.json --clobber
+      - name: Announce on the website (WordPress)
+        env:
+          WP_URL: ${{ vars.WP_URL }}
+          WP_USER: ${{ vars.WP_USER }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+        run: |
+          if [ -z "$WP_URL" ] || [ -z "$WP_USER" ] || [ -z "$WP_APP_PASSWORD" ]; then
+            echo "::warning::WP_URL, WP_USER or WP_APP_PASSWORD is not set; the release was not announced on the website"; exit 0
+          fi
+          gh release view "$GITHUB_REF_NAME" --json body -q .body > notes.md || true
+          # A website problem shouldn't fail the release: warn instead.
+          python3 packaging/wordpress/announce.py "$GITHUB_REF_NAME" notes.md \
+            || echo "::warning::the website announcement failed; post it with packaging/wordpress/announce.py"
       - name: Update apt / dnf repositories (gh-pages)
         env:
           REPO_GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
