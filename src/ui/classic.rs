@@ -341,7 +341,7 @@ impl App {
                 e.display(),
                 if dur > 0.0 { format!(" ({})", fmt_time(dur)) } else { String::new() }
             ),
-            (None, None) => "RustyAmp - drop files here".to_string(),
+            (None, None) => super::empty_hint(true).to_string(),
         };
         let mr = lm::AT_MARQUEE;
         let text_w = title.chars().count() as f32 * 5.0;

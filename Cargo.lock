@@ -3295,6 +3295,7 @@ dependencies = [
  "socket2",
  "symphonia",
  "tiny_http",
+ "tracing",
  "walkdir",
  "zip",
 ]
