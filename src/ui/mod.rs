@@ -46,6 +46,12 @@ pub fn run(files: Vec<PathBuf>) -> anyhow::Result<()> {
 #[cfg(target_os = "android")]
 pub fn run_android(app: android_activity::AndroidApp) -> anyhow::Result<()> {
     let (core, ctx_slot) = start_core(vec![])?;
+    let core2 = core.clone();
+    crate::android::on_destroy(move || {
+        if let Some(c) = core2.try_lock_for(std::time::Duration::from_secs(2)) {
+            c.save_settings();
+        }
+    });
     let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     run_with(core, ctx_slot, options)
 }
@@ -1212,18 +1218,27 @@ impl App {
                         self.core.lock().play_intro();
                         ui.close();
                     }
-                    if ui.button("Check for updates…").clicked() {
-                        self.show_update = true;
-                        self.start_update_check();
-                    }
-                    let mut auto = crate::update::auto_check_enabled();
-                    if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
-                        crate::update::set_auto_check(auto);
+                    if !cfg!(feature = "store") {
+                        if ui.button("Check for updates…").clicked() {
+                            self.show_update = true;
+                            self.start_update_check();
+                        }
+                        let mut auto = crate::update::auto_check_enabled();
+                        if ui.checkbox(&mut auto, "Check for updates automatically").changed() {
+                            crate::update::set_auto_check(auto);
+                        }
                     }
                     ui.separator();
                     self.text_size_menu(ui, core);
                     self.motion_menu(ui, core);
                     ui.separator();
+                    // Store builds leave it out: app stores require their own payment system.
+                    if !cfg!(feature = "store") && ui.button("♥ Support RustyAmp…").on_hover_text(crate::util::SPONSOR_URL).clicked() {
+                        if let Err(e) = crate::util::open_url(crate::util::SPONSOR_URL) {
+                            self.toast(format!("{e:#}"));
+                        }
+                        ui.close();
+                    }
                     ui.label(egui::RichText::new(format!("RustyAmp {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM));
                 });
                 if led_button(ui, "REMOTE", crate::remote::is_running(), 70.0)

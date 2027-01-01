@@ -58,8 +58,8 @@ what doesn't yet, and how to tell us about barriers.
 ## Known limitations
 
 - **Screen readers:** the descriptions below haven't been tried with every screen reader yet;
-  please report anything that's read wrongly. The Android build has no screen-reader support
-  (TalkBack) at the moment.
+  please report anything that's read wrongly. On Android the controls are exposed to TalkBack
+  (the same names as on the desktop), but TalkBack itself hasn't been tried on a phone yet.
 - **Classic skins:** the pixel-art buttons, EQ labels and kbps/kHz fields keep the skin's own small
   bitmap font, and a third-party skin's artwork can still have low contrast. Use the native look
   if they are hard to read.

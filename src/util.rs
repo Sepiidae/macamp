@@ -269,3 +269,22 @@ mod tests {
         assert!(!is_media_path(Path::new("notes.txt")));
     }
 }
+
+/// Where people can support RustyAmp.
+pub const SPONSOR_URL: &str = "https://github.com/sponsors/Sepiidae";
+
+/// Open a web page in the default browser.
+pub fn open_url(url: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "android")]
+    return crate::android::open_url(url);
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(target_os = "macos")]
+        let r = std::process::Command::new("open").arg(url).spawn();
+        #[cfg(windows)]
+        let r = tool_command(Path::new("rundll32")).arg("url.dll,FileProtocolHandler").arg(url).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let r = std::process::Command::new("xdg-open").arg(url).spawn();
+        r.map(|_| ()).map_err(|e| anyhow::anyhow!("could not open {url}: {e}"))
+    }
+}

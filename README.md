@@ -325,9 +325,23 @@ One-time setup:
    private half as the `HOMEBREW_TAP_DEPLOY_KEY` Actions secret here. Without it the release
    skips the cask with a warning. Like the update feed, the tap and the release downloads
    need to be public for people who aren't logged in.
+5. **Website announcement**: each release is posted to the project's WordPress site
+   (`packaging/wordpress/announce.py`, in the Software category, with comments closed). Set the
+   Actions variables `WP_URL` (e.g. `https://www.sepiidae.com`) and `WP_USER`, and the secret
+   `WP_APP_PASSWORD`: an application password for that user (WordPress → Users → Profile →
+   Application Passwords), which can be revoked on its own. It posts through the REST API, so
+   the web server must pass the `Authorization` header to PHP (on Apache, add
+   `SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1` to `.htaccess`). Without them the release
+   skips the post with a warning, and a website failure only warns.
 
 To release: bump `version` in `Cargo.toml`, commit, then tag `v<version>` and push the tag. The
 workflow refuses a tag that doesn't match `Cargo.toml`.
+
+## Support RustyAmp
+
+RustyAmp is free and open source. If you enjoy it, you can support its development through
+[GitHub Sponsors](https://github.com/sponsors/Sepiidae) (also in the ☰ menu: **Support RustyAmp…**).
+Bug reports, ideas and pull requests help just as much: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

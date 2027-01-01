@@ -39,6 +39,19 @@ jobs:
         run: cargo install --locked cargo-ndk
       - name: Build the x86_64 APK (debug key, without ffmpeg)
         run: SKIP_FFMPEG=1 ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" packaging/android/build-apk.sh --debug x86_64
+      - name: Build the Google Play bundle and the APK Play would make from it
+        env:
+          BUNDLETOOL_VERSION: 1.18.3
+          BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/bundletool.jar" "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          export BUNDLETOOL="$RUNNER_TEMP/bundletool.jar"
+          SKIP_FFMPEG=1 ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" packaging/android/build-apk.sh --debug --bundle x86_64
+          java -jar "$BUNDLETOOL" validate --bundle=dist/rustyamp-android.aab
+          java -jar "$BUNDLETOOL" build-apks --bundle=dist/rustyamp-android.aab --mode=universal --output="$RUNNER_TEMP/play.apks"
+          unzip -o -q "$RUNNER_TEMP/play.apks" universal.apk -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/universal.apk" dist/rustyamp-android-play-x86_64.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -52,7 +65,10 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -no-snapshot
-          script: SMOKE_WAIT=60 packaging/android/smoke-test.sh dist/rustyamp-android-x86_64.apk
+          script: |
+            SMOKE_WAIT=60 SMOKE_LAUNCHES=4 SMOKE_A11Y=1 packaging/android/smoke-test.sh dist/rustyamp-android-x86_64.apk
+            adb uninstall io.github.rustyamp
+            SMOKE_OUT=target/android-smoke/play SMOKE_WAIT=30 packaging/android/smoke-test.sh dist/rustyamp-android-play-x86_64.apk
       - name: Keep the screenshot and logcat
         if: always()
         uses: actions/upload-artifact@v4

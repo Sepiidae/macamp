@@ -25,6 +25,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e25ae84c0260bdf5df07796d7cc4882460de26a2b406ec0e6c42461a723b271b"
 
 [[package]]
+name = "accesskit_android"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "accesskit_consumer",
+ "jni 0.21.1",
+ "log",
+]
+
+[[package]]
 name = "accesskit_atspi_common"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -97,10 +107,9 @@ dependencies = [
 [[package]]
 name = "accesskit_winit"
 version = "0.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1f0d3d13113d8857542a4f8d1a1c24d1dc1527b77aee8426127f4901588708"
 dependencies = [
  "accesskit",
+ "accesskit_android",
  "accesskit_macos",
  "accesskit_unix",
  "accesskit_windows",
@@ -3255,8 +3264,9 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyamp"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
+ "accesskit_winit",
  "android-activity",
  "android_logger",
  "anyhow",
@@ -3264,6 +3274,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "eframe",
+ "egui-winit",
  "if-addrs",
  "image",
  "jni 0.21.1",
