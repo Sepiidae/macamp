@@ -3,6 +3,7 @@
 
 mod a11y;
 mod classic;
+mod file_browser;
 mod library_view;
 mod net_view;
 mod tv_view;
@@ -235,7 +236,52 @@ enum Action {
     SaveM3u,
     AddLibFolder,
     OrganizeBrowse,
+    InstallSkin,
     Reveal(PathBuf),
+}
+
+/// What a file or folder pick is for (desktop: a native dialog; Android: the in-app browser).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pick {
+    OpenFiles,
+    OpenFolder,
+    LoadM3u,
+    AddLibFolder,
+    OrganizeBrowse,
+    InstallSkin,
+}
+
+impl Pick {
+    fn title(self) -> &'static str {
+        match self {
+            Pick::OpenFiles => "Add files",
+            Pick::OpenFolder => "Add folder",
+            Pick::LoadM3u => "Load playlist",
+            Pick::AddLibFolder => "Add a folder to the library",
+            Pick::OrganizeBrowse => "Choose destination folder",
+            Pick::InstallSkin => "Install skin",
+        }
+    }
+    fn mode(self) -> file_browser::Mode {
+        match self {
+            Pick::OpenFiles => file_browser::Mode::Files,
+            Pick::LoadM3u | Pick::InstallSkin => file_browser::Mode::File,
+            Pick::OpenFolder | Pick::AddLibFolder | Pick::OrganizeBrowse => file_browser::Mode::Folder,
+        }
+    }
+    fn exts(self) -> Vec<&'static str> {
+        match self {
+            Pick::OpenFiles => {
+                let mut v = crate::util::AUDIO_EXTS.to_vec();
+                v.extend_from_slice(crate::util::VIDEO_EXTS);
+                v.extend_from_slice(crate::util::PLAYLIST_EXTS);
+                v
+            }
+            Pick::LoadM3u => crate::util::PLAYLIST_EXTS.to_vec(),
+            Pick::InstallSkin => vec!["wsz", "zip"],
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -326,6 +372,8 @@ pub struct App {
     upd: Arc<Mutex<UpdUi>>,
     show_update: bool,
     started: Instant,
+    /// Android: the in-app file browser and what its pick is for.
+    browser: Option<(file_browser::FileBrowser, Pick)>,
 }
 
 impl App {
@@ -416,6 +464,7 @@ impl App {
             upd: UpdUi::start(),
             show_update: false,
             started: Instant::now(),
+            browser: None,
         }
     }
 
@@ -600,53 +649,101 @@ impl App {
     fn run_pending(&mut self) {
         let actions = std::mem::take(&mut self.pending);
         for a in actions {
-            match a {
-                Action::OpenFiles => {
-                    let mut exts: Vec<&str> = crate::util::AUDIO_EXTS.to_vec();
-                    exts.extend_from_slice(crate::util::VIDEO_EXTS);
-                    exts.extend_from_slice(crate::util::PLAYLIST_EXTS);
-                    if let Some(files) = crate::dialog::FileDialog::new().add_filter("Media", &exts).pick_files() {
-                        let mut c = self.core.lock();
-                        let start = c.playlist.len();
-                        let n = c.add_paths(&files);
-                        if n > 0 && c.state == PlayState::Stopped {
-                            c.play_index(start);
-                        }
-                    }
-                }
-                Action::OpenFolder => {
-                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
-                        let n = self.core.lock().add_paths(&[dir]);
-                        self.toast(format!("Added {n} item(s)"));
-                    }
-                }
-                Action::LoadM3u => {
-                    if let Some(f) = crate::dialog::FileDialog::new().add_filter("Playlist", crate::util::PLAYLIST_EXTS).pick_file() {
-                        let mut c = self.core.lock();
-                        c.clear();
-                        c.add_paths(&[f]);
-                    }
-                }
+            let pick = match a {
+                Action::OpenFiles => Pick::OpenFiles,
+                Action::OpenFolder => Pick::OpenFolder,
+                Action::LoadM3u => Pick::LoadM3u,
+                Action::AddLibFolder => Pick::AddLibFolder,
+                Action::OrganizeBrowse => Pick::OrganizeBrowse,
+                Action::InstallSkin => Pick::InstallSkin,
                 Action::SaveM3u => {
-                    if let Some(f) = crate::dialog::FileDialog::new().add_filter("Playlist", &["m3u"]).set_file_name("playlist.m3u").save_file() {
+                    if cfg!(target_os = "android") {
+                        self.toast("Saving playlists isn't available on Android yet");
+                    } else if let Some(f) = crate::dialog::FileDialog::new().add_filter("Playlist", &["m3u"]).set_file_name("playlist.m3u").save_file() {
                         let entries = self.core.lock().playlist.clone();
                         match crate::playlist::save_m3u(&f, &entries) {
                             Ok(()) => self.toast("Playlist saved"),
                             Err(e) => self.toast(format!("Save failed: {e}")),
                         }
                     }
+                    continue;
                 }
-                Action::AddLibFolder => {
-                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
-                        self.import_to_library(&[dir]);
+                Action::Reveal(p) => {
+                    reveal(&p);
+                    continue;
+                }
+            };
+            if let Some(paths) = self.pick(pick) {
+                self.finish_pick(pick, paths);
+            }
+        }
+    }
+
+    /// Ask for files or a folder. On the desktop this is a native dialog and returns the pick;
+    /// on Android it opens the in-app browser and the pick finishes later (see browser_window).
+    fn pick(&mut self, pick: Pick) -> Option<Vec<PathBuf>> {
+        if cfg!(target_os = "android") {
+            self.browser = Some((file_browser::FileBrowser::new(pick.title(), pick.mode(), &pick.exts()), pick));
+            return None;
+        }
+        let exts = pick.exts();
+        let d = crate::dialog::FileDialog::new();
+        match pick {
+            Pick::OpenFiles => d.add_filter("Media", &exts).pick_files(),
+            Pick::LoadM3u => d.add_filter("Playlist", &exts).pick_file().map(|f| vec![f]),
+            Pick::InstallSkin => d.add_filter("Winamp classic skin", &exts).pick_file().map(|f| vec![f]),
+            Pick::OpenFolder | Pick::AddLibFolder | Pick::OrganizeBrowse => d.pick_folder().map(|f| vec![f]),
+        }
+    }
+
+    fn finish_pick(&mut self, pick: Pick, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        match pick {
+            Pick::OpenFiles => {
+                let mut c = self.core.lock();
+                let start = c.playlist.len();
+                let n = c.add_paths(&paths);
+                if n > 0 && c.state == PlayState::Stopped {
+                    c.play_index(start);
+                }
+                drop(c);
+                self.toast(format!("Added {n} item(s)"));
+            }
+            Pick::OpenFolder => {
+                let n = self.core.lock().add_paths(&paths);
+                self.toast(format!("Added {n} item(s)"));
+            }
+            Pick::LoadM3u => {
+                let mut c = self.core.lock();
+                c.clear();
+                c.add_paths(&paths[..1]);
+            }
+            Pick::AddLibFolder => self.import_to_library(&paths),
+            Pick::OrganizeBrowse => self.libv.organize.dest = paths[0].to_string_lossy().to_string(),
+            Pick::InstallSkin => match crate::skin::install_file(&paths[0]) {
+                Ok(name) => {
+                    let r = self.core.lock().execute("skin", &serde_json::json!({ "name": name }));
+                    if let Err(e) = r {
+                        self.toast(format!("{e:#}"));
                     }
                 }
-                Action::OrganizeBrowse => {
-                    if let Some(dir) = crate::dialog::FileDialog::new().pick_folder() {
-                        self.libv.organize.dest = dir.to_string_lossy().to_string();
-                    }
-                }
-                Action::Reveal(p) => reveal(&p),
+                Err(e) => self.toast(format!("{e:#}")),
+            },
+        }
+    }
+
+    /// Android: draw the in-app file browser and finish its pick.
+    fn browser_window(&mut self, ctx: &egui::Context) {
+        let Some((b, pick)) = &mut self.browser else { return };
+        let pick = *pick;
+        match b.show(ctx) {
+            file_browser::Outcome::Open => {}
+            file_browser::Outcome::Cancel => self.browser = None,
+            file_browser::Outcome::Picked(paths) => {
+                self.browser = None;
+                self.finish_pick(pick, paths);
             }
         }
     }
@@ -1678,6 +1775,8 @@ impl eframe::App for App {
         self.debug_screenshot(ctx);
         let animate = playing || self.analyzer.a.level > 0.0 || self.tab == Tab::Visualizer;
         drop(core);
+        // After the core lock is released: finishing a pick locks it.
+        self.browser_window(ctx);
         self.run_pending();
         if animate {
             ctx.request_repaint();
@@ -1870,12 +1969,7 @@ impl App {
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Install from file…").clicked() {
-                    if let Some(p) = crate::dialog::FileDialog::new().add_filter("Winamp classic skin", &["wsz", "zip"]).pick_file() {
-                        match crate::skin::install_file(&p) {
-                            Ok(name) => set = Some(name),
-                            Err(e) => self.toast(format!("{e:#}")),
-                        }
-                    }
+                    self.pending.push(Action::InstallSkin);
                 }
                 if ui.button("Open skins folder").clicked() {
                     let d = crate::skin::skins_dir();
