@@ -411,6 +411,7 @@ impl App {
 
     fn new(core: Arc<Mutex<Core>>) -> Self {
         let preset_gen = core.lock().viz.preset_gen;
+        let start_tab = start_tab(cfg!(target_os = "android"), core.lock().playlist.is_empty());
         App {
             core,
             analyzer: Analyzer::new(),
@@ -423,7 +424,7 @@ impl App {
             mini_bars: [0.0; 24],
             mini_peaks: [0.0; 24],
             mini_peak_v: [0.0; 24],
-            tab: Tab::Visualizer,
+            tab: start_tab,
             stage_full: false,
             show_eq: true,
             small_screen_init: false,
@@ -822,7 +823,7 @@ impl App {
                             e.display(),
                             if dur > 0.0 { format!(" ({})", fmt_time(dur)) } else { String::new() }
                         ),
-                        None => "RustyAmp — drop files here, or press ⏏ to open".to_string(),
+                        None => empty_hint(false).to_string(),
                     };
                     let err = core.engine.error();
                     let text = match &err {
@@ -2077,4 +2078,36 @@ pub fn reveal(p: &std::path::Path) {
     let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let _ = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
+}
+
+/// The tab to open on. A phone has no files to drop and the Add buttons are small, so when the
+/// playlist is empty there it opens the Library, where the scanned music is (#66).
+fn start_tab(android: bool, playlist_empty: bool) -> Tab {
+    if android && playlist_empty {
+        Tab::Library
+    } else {
+        Tab::Visualizer
+    }
+}
+
+/// What the title ticker says with nothing loaded.
+pub(crate) fn empty_hint(classic: bool) -> &'static str {
+    match (cfg!(target_os = "android"), classic) {
+        (true, true) => "RustyAmp - tap LIB for music",
+        (true, false) => "RustyAmp — pick music in the LIBRARY tab, or press ⏏",
+        (false, true) => "RustyAmp - drop files here",
+        (false, false) => "RustyAmp — drop files here, or press ⏏ to open",
+    }
+}
+
+#[cfg(test)]
+mod start_tab_tests {
+    use super::*;
+
+    #[test]
+    fn phone_with_empty_playlist_opens_the_library() {
+        assert!(start_tab(true, true) == Tab::Library);
+        assert!(start_tab(true, false) == Tab::Visualizer);
+        assert!(start_tab(false, true) == Tab::Visualizer);
+    }
 }
