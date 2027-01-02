@@ -240,11 +240,14 @@ server for other devices). It runs in landscape and scales the desktop layout to
 - Video, live TV and streams use a copy of **ffmpeg** built into the APK (LGPL build of
   [FFmpeg](https://ffmpeg.org) 9.1, no external libraries; `packaging/android/build-ffmpeg.sh`
   rebuilds it from the official source). `https://` streams aren't supported on Android yet.
-- Not on Android yet: file dialogs (+FILE, +DIR, LOAD, SAVE), the MCP server, playing on after
-  the app is closed, and portrait layout.
+- Music keeps playing with the screen off or another app in front: while a track is loaded,
+  RustyAmp runs a media-playback foreground service with a "Playing" notification (tap it to
+  return). Swiping RustyAmp away from Recents stops it.
+- Not on Android yet: file dialogs (+FILE, +DIR, LOAD, SAVE), the MCP server and portrait
+  layout.
 - Updates: RustyAmp tells you when a new version is out; download and open the new APK.
 
-Build it yourself with the Android SDK and NDK, `cargo-ndk` and the Rust Android targets:
+Build it yourself with the Android SDK and NDK, a JDK, `cargo-ndk` and the Rust Android targets:
 
 ```sh
 rustup target add aarch64-linux-android

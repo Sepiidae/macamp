@@ -4,7 +4,7 @@
 #   packaging/android/build-apk.sh [--debug] [ABI...]      ABIs: arm64-v8a (default), x86_64
 #   packaging/android/build-apk.sh --bundle [ABI...]       Play .aab (cargo feature "store")
 #
-# Needs: ANDROID_HOME (SDK with build-tools and a platform), ANDROID_NDK_HOME, cargo-ndk, and the
+# Needs: ANDROID_HOME (SDK with build-tools and a platform), ANDROID_NDK_HOME, cargo-ndk, a JDK, and the
 # Rust targets aarch64-linux-android / x86_64-linux-android.
 # Signing: ANDROID_KEYSTORE (path), ANDROID_KEYSTORE_PASSWORD and optionally ANDROID_KEY_ALIAS
 # (default "rustyamp"). Without them the APK is signed with the debug key (~/.android/debug.keystore).
@@ -62,13 +62,18 @@ PROTO=(); [ -n "$BUNDLE" ] && PROTO=(--proto-format) # an app bundle keeps resou
   --manifest packaging/android/AndroidManifest.xml \
   --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
   --version-code "$VCODE" --version-name "$VERSION" "$OUT/res.zip"
+# The playback foreground service, RustyAmp's only Java class.
+mkdir -p "$OUT/classes"
+javac --release 11 -nowarn -classpath "$PLATFORM/android.jar" -d "$OUT/classes" packaging/android/java/io/github/rustyamp/*.java
+"$BT/d8" --release --min-api "$MIN_SDK" --lib "$PLATFORM/android.jar" --output "$OUT" $(find "$OUT/classes" -name '*.class')
 
 if [ -n "$BUNDLE" ]; then
-  # Module layout: manifest/, res/, resources.pb, lib/. bundletool must not store the native
+  # Module layout: manifest/, dex/, res/, resources.pb, lib/. bundletool must not store the native
   # libraries uncompressed for in-place loading: ffmpeg and ffprobe have to be extracted to be run.
-  MOD=$OUT/module; mkdir -p "$MOD/manifest"
+  MOD=$OUT/module; mkdir -p "$MOD/manifest" "$MOD/dex"
   (cd "$MOD" && unzip -q ../base.apk)
   mv "$MOD/AndroidManifest.xml" "$MOD/manifest/"
+  cp "$OUT/classes.dex" "$MOD/dex/"
   cp -R "$OUT/lib" "$MOD/lib"
   (cd "$MOD" && zip -q -r ../base-module.zip .)
   printf '{"optimizations":{"uncompressNativeLibraries":{"enabled":false}}}\n' >"$OUT/BundleConfig.json"
@@ -79,7 +84,7 @@ fi
 if [ -z "$BUNDLE" ]; then
   # Native libraries are extracted at install time (extractNativeLibs="true"), so they can be
   # compressed; ffmpeg and ffprobe must be real files to be run.
-  (cd "$OUT" && zip -q -r base.apk lib)
+  (cd "$OUT" && zip -q -r base.apk lib classes.dex)
   "$BT/zipalign" -f -P 16 4 "$OUT/base.apk" "$OUT/aligned.apk"
 fi
 
