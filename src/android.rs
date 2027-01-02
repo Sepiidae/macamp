@@ -35,6 +35,9 @@ fn destroyed() -> ! {
     if let Some(f) = ON_DESTROY.get() {
         f();
     }
+    // Stop the foreground service first: if the process dies with it still started, Android
+    // counts it as crashed and restarts an empty RustyAmp process (#68).
+    playback_service(false, "");
     log::logger().flush();
     // _exit: skip atexit handlers and C++ static destructors (audio), which can block.
     unsafe { libc::_exit(0) }
